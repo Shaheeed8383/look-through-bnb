@@ -16,6 +16,15 @@ Mr X owns 60% of Alder, which owns 30% of Northgate: 18%. He also owns 45% of Bi
 4. The contract multiplies and adds the encrypted stakes along every path, per person.
 5. Zama's network signs one public answer. Pass: the money is released. Fail: it goes back.
 
+## Two ways of counting
+
+| Rule | How it counts | Mr X: 60% of Alder, which holds 30% |
+|---|---|---|
+| Proportional | Multiply along each chain, then add the chains | 18% |
+| Majority stake | More than half at every level counts as the whole holding, plus direct shares. People with direct shares only are not reported | 30% |
+
+The second follows the majority-stake test for bodies corporate in rule 2(1)(h) of India's [Companies (Significant Beneficial Owners) Rules, 2018](https://indiankanoon.org/doc/4777795/), which uses a 10% limit. Both run on encrypted numbers. `contracts/examples/GatedShareSale.sol` shows another contract using the result.
+
 ## What stays encrypted, and who can open it
 
 | Data | Who can open it |
@@ -31,6 +40,7 @@ Public: which company owns which, how many lines each register has (blank lines 
 ## Protections
 
 - Consent is per question. Otherwise someone could repeat the check with different limits and work out the numbers.
+- One line per person, so 60% cannot be split into 30% and 30% to hide a majority.
 - A register that does not add up to exactly 100% can never pass. Oversized numbers cannot wrap around to fake 100%.
 - A register changed after the case opens blocks the release, and the investor can cancel.
 - Circular ownership, and more than two layers of holding companies, are rejected instead of being skipped.
@@ -41,7 +51,8 @@ Public: which company owns which, how many lines each register has (blank lines 
 - The registrar is trusted to add real companies and regulators.
 - The regulator's results are listed per path, so they also show which paths lead to a flagged person.
 - "Fail" does not tell the public whether someone reached the limit or a register was invalid.
-- It multiplies stakes along each chain. Some laws treat majority-held chains differently, and control can exist without shares. This is not legal advice.
+- It counts shares only. Voting rights, dividends, trusts, partnerships, LLPs, relatives acting together and private agreements are not covered. This is not legal advice.
+- Under the majority-stake rule, a majority built up through several companies together is not detected; each company in a chain is tested by its own holder.
 - Limits: 8 lines per register, 24 lines and 16 people per case.
 
 - In the public sandbox one wallet can play every role, so nothing there proves who really owns anything. The contract refuses to start in sandbox mode on BNB mainnet.

@@ -25,6 +25,10 @@ __CSS__</style>
     <div class="acts"><button id="one" class="alt">Remove Mr X from Birch</button><button id="reset" class="alt">Reset the example</button></div>
   </div>
   <aside>
+    <fieldset class="rules" id="rules"><legend>How are stakes counted?</legend>
+      <label><input type="radio" name="rule" value="0" checked><span>Multiply along each chain<small>60% of 30% counts as 18%</small></span></label>
+      <label><input type="radio" name="rule" value="1"><span>India's majority-stake rule<small>Over half of a company counts as all it holds</small></span></label>
+    </fieldset>
     <div class="rule"><label for="limit"><b>Limit, "this much or more"</b></label><span><input type="number" id="limit" min="0.01" max="100" step="any" value="25"> %</span></div>
     <div id="verdict" class="verdict" role="status"></div>
     <div id="detail" class="detail"></div>
@@ -37,7 +41,7 @@ __CSS__</style>
 <ul>
 <li>It can't tell if a register is false. A company secretary has to sign each one, and the shares must add up to 100%.</li>
 <li>Which company owns which stays public. The people, the percentages and the money amount don't.</li>
-<li>It counts shares only. Someone can also control a company through voting rights or a private agreement.</li>
+<li>It counts shares only. Voting rights, dividends, trusts, partnerships, relatives acting together and private agreements are not covered, so it doesn't replace a legal check.</li>
 </ul>
 </section>
 </main>
@@ -50,6 +54,7 @@ const start = () => ({
   3:[{person:777,stake:4500},{person:12,stake:5500}],
   1:[{company:2,stake:3000},{company:3,stake:2000},{person:13,stake:2400},{person:14,stake:2400},{person:15,stake:200}],
 });
+const RULE = () => Number(document.querySelector('input[name=rule]:checked').value);
 const VIEWS = {
   all:['Set-up','You can see and change everything here. In the real system nobody has this view.'],
   public:['Public','Anyone can see which company owns which, and one answer. Nothing else.'],
@@ -84,20 +89,22 @@ function answer(){
   const money = ok ? 'released to Northgate Foods' : 'returned to the investor';
   let h='';
   if(view==='all'||view==='regulator'){
-    for(const [p,t] of result.over) h+=`<p class="big">${PEOPLE[p]} holds ${pctTotal(t)}</p>`;
+    for(const [p,t] of result.over){
+      h+=`<p class="big">${PEOPLE[p]} ${result.rule?'counts as holding':'holds'} ${pctTotal(t)}</p>`;
+      if(view==='all') h+='<p>'+result.paths.filter(x=>x.person===p&&x.weight>0n).map(x=>`${pctTotal(x.weight)} ${x.trail.length?'through '+NAMES[x.trail[0]]:'directly'}`).join(', plus ')+'.</p>';
+    }
     for(const c of result.invalid) h+=`<p><b>The ${NAMES[c]} register doesn't add up to 100%.</b></p>`;
-    if(view==='all') for(const [p] of result.over) h+='<p>'+result.paths.filter(x=>x.person===p).map(x=>`${pctTotal(x.weight)} ${x.trail.length?'through '+NAMES[x.trail[0]]:'directly'}`).join(', plus ')+'.</p>';
     if(!h) h='<p>No one to report.</p>';
   }
   if(view==='alder' && result.invalid.includes(2)) h+="<p><b>Your register doesn't add up to 100%.</b></p>";
   h += view==='investor'||view==='all' ? `<p>The investor's 500,000 test dollars: ${money}.</p>` : `<p>The investment (${bar(52)}): ${money}.</p>`;
   d.innerHTML=h;
 }
-function draw(){ [1,2,3].forEach(sheet); answer(); $('note').textContent=VIEWS[view][1]; const e=view==='all'; for(const id of ['one','reset','run'])$(id).hidden=!e; $('limit').disabled=!e; }
+function draw(){ [1,2,3].forEach(sheet); answer(); $('note').textContent=VIEWS[view][1]; const e=view==='all'; for(const id of ['one','reset','run'])$(id).hidden=!e; $('limit').disabled=!e; document.querySelectorAll('input[name=rule]').forEach(x=>x.disabled=!e); }
 function run(){
   const limit=Number($('limit').value);
   if(!(limit>=.01&&limit<=100)){ result=null; answer(); $('detail').innerHTML='<p class="bad">Enter a limit from 0.01 to 100.</p>'; return; }
-  result={...lookThrough({registers:regs,target:1,limitBps:Math.round(limit*100)}),limit:Math.round(limit*100)/100};
+  result={...lookThrough({registers:regs,target:1,limitBps:Math.round(limit*100),rule:RULE()}),rule:RULE(),limit:Math.round(limit*100)/100};
   answer();
 }
 $('views').innerHTML=Object.entries(VIEWS).map(([k,[n]])=>`<label><input type="radio" name="v" value="${k}" ${k===view?'checked':''}><span>${n}</span></label>`).join('');
@@ -112,8 +119,9 @@ document.addEventListener('input',e=>{
     result=null; answer();
   } else if(t.id==='limit'){ result=null; answer(); }
 });
+$('rules').addEventListener('change',()=>{$('limit').value=RULE()?10:25;run();});
 $('run').onclick=run;
-$('reset').onclick=()=>{regs=start();$('limit').value=25;run();draw();};
+$('reset').onclick=()=>{regs=start();document.querySelector('input[name=rule]').checked=true;$('limit').value=25;run();draw();};
 $('one').onclick=()=>{regs=start();regs[3][0].person=16;run();draw();};
 run();draw();
 </script>

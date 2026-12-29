@@ -5,7 +5,7 @@ import { network } from 'hardhat';
 import { encodeAbiParameters, maxUint32 } from 'viem';
 
 // @ts-ignore plain JS module
-import { lookThrough } from '../lib/model.js';
+import { MAJORITY, lookThrough } from '../lib/model.js';
 // @ts-ignore plain JS module
 import { breakIn, computeAll, flaggedPeople, prepareSetup, publicAnswer, send } from '../lib/live.js';
 // @ts-ignore plain JS module
@@ -52,9 +52,9 @@ void describe('LookThrough', async () => {
     return version;
   };
 
-  const open = async (lt: any, o: { target?: number; limit?: number; inclusive?: boolean; deadline?: bigint; consent?: boolean } = {}) => {
+  const open = async (lt: any, o: { target?: number; limit?: number; rule?: number; inclusive?: boolean; deadline?: bigint; consent?: boolean } = {}) => {
     await lt.write.openCase(
-      [BigInt(o.target ?? 1), regulator.account.address, o.limit ?? 2500, o.inclusive ?? true, o.deadline ?? FAR],
+      [BigInt(o.target ?? 1), regulator.account.address, o.limit ?? 2500, o.rule ?? 0, o.inclusive ?? true, o.deadline ?? FAR],
       { account: investor.account },
     );
     const id = await lt.read.caseCount();
@@ -178,7 +178,8 @@ void describe('LookThrough', async () => {
       [{ person: 1, stake: 2000 }, { person: 2, stake: 2000 }], // 40%
       [{ person: 0, stake: 8000 }, { person: 2, stake: 2000 }], // 80% with no ID
       [{ person: 1, stake: Number(maxUint32) }, { person: 2, stake: 10001 }], // wraps around to 10000
-      [{ person: 1, stake: 2147483648 }, { person: 1, stake: 2147483648 }, { person: 2, stake: 10000 }], // wraps too
+      [{ person: 1, stake: 3000 }, { person: 1, stake: 3000 }, { person: 2, stake: 4000 }], // 60% split over two lines
+      [{ person: 1, stake: 2147483648 }, { person: 3, stake: 2147483648 }, { person: 2, stake: 10000 }], // wraps too
     ];
     for (const lines of bad) {
       const { lt } = await setup(1);
@@ -312,7 +313,7 @@ void describe('LookThrough', async () => {
     await file(lt, 1, [{ person: 1, stake: 10000 }], false);
     await assert.rejects(lt.write.approveRegister([1n, 1n], { account: admin.account }), /NotAllowed/);
     await lt.write.approveRegister([1n, 1n], { account: secretary.account });
-    await assert.rejects(lt.write.openCase([1n, stranger.account.address, 2500, true, FAR]), /BadInput/);
+    await assert.rejects(lt.write.openCase([1n, stranger.account.address, 2500, 0, true, FAR]), /BadInput/);
   });
 
   void it('matches the plain calculator on random structures', async () => {
@@ -322,21 +323,31 @@ void describe('LookThrough', async () => {
       const cuts = Array.from({ length: n - 1 }, () => rnd(10001)).sort((a, b) => a - b);
       return [...cuts, 10000].map((c, i) => c - (i ? cuts[i - 1] : 0));
     };
-    const seen = { pass: 0, fail: 0 };
-    for (let round = 0; round < 25; round++) {
+    const seen = { pass: 0, fail: 0, majorityFlags: 0 };
+    for (let round = 0; round < 60; round++) {
       const people = () => 1 + rnd(5);
-      const regs: Record<number, Line[]> = {
+      // One line per person, as the contract requires.
+      const tidy = (lines: Line[]) =>
+        lines.reduce<Line[]>((out, l) => {
+          const same = l.person && out.find((o) => o.person === l.person);
+          if (same) same.stake += l.stake;
+          else out.push({ ...l });
+          return out;
+        }, []);
+      const raw: Record<number, Line[]> = {
         4: split(2).map((stake) => ({ person: people(), stake })),
         3: split(3).map((stake, i) => (i === 0 ? { company: 4, stake } : { person: people(), stake })),
         2: split(3).map((stake, i) => (i === 0 && rnd(2) ? { company: 4, stake } : { person: people(), stake })),
         1: split(5).map((stake, i) => (i < 2 ? { company: i + 2, stake } : { person: people(), stake })),
       };
+      const regs = Object.fromEntries(Object.entries(raw).map(([c, l]) => [c, tidy(l)])) as Record<number, Line[]>;
+      const rule = round % 2;
       const limit = [1000, 2500, 4000, 5000][rnd(4)];
       const inclusive = rnd(2) === 1;
-      const expected = lookThrough({ registers: regs, target: 1, limitBps: limit, inclusive });
+      const expected = lookThrough({ registers: regs, target: 1, limitBps: limit, inclusive, rule });
       const { lt } = await setup(4);
       await fileAll(lt, regs);
-      const id = await open(lt, { limit, inclusive });
+      const id = await open(lt, { limit, inclusive, rule });
       await compute(lt, id, 6n);
       assert.equal(await answer(lt, id), expected.cleared, JSON.stringify({ regs, limit, inclusive }));
       const [, n] = await lt.read.caseSize([id]);
@@ -348,8 +359,9 @@ void describe('LookThrough', async () => {
       }
       assert.deepEqual([...found].sort(), expected.over.map(([a, b]: [number, bigint]) => [String(a), String(b)]).sort());
       seen[expected.cleared ? 'pass' : 'fail']++;
+      if (rule === MAJORITY && expected.over.length) seen.majorityFlags++;
     }
-    assert.ok(seen.pass > 2 && seen.fail > 2, JSON.stringify(seen));
+    assert.ok(seen.pass > 5 && seen.fail > 5 && seen.majorityFlags > 5, JSON.stringify(seen));
     console.log('random structures', seen);
   });
 
@@ -380,7 +392,7 @@ void describe('LookThrough', async () => {
     const id = await open(lt);
     await compute(lt, id);
     await settle(lt, id);
-    const [valid, caseId, limit, inclusive, at] = await lt.read.clearance([1n]);
+    const [valid, caseId, limit, , inclusive, at] = await lt.read.clearance([1n]);
     assert.deepEqual([valid, caseId, limit, inclusive], [true, id, 2500, true]);
     assert.ok(at > 0n);
     await file(lt, 3, hidden[3]);
@@ -429,5 +441,80 @@ void describe('LookThrough', async () => {
     const { encodeFunctionData } = await import('viem');
     const data = encodeFunctionData({ abi: lt.abi, functionName: 'setRegulator', args: [me, true] });
     await assert.rejects(lt.write.multicall([[data]], { account: stranger.account }));
+  });
+
+  const flaggedNow = async (lt: any, id: bigint) => {
+    const [, n] = await lt.read.caseSize([id]);
+    const found = new Map<number, bigint>();
+    for (let p = 0n; p < n; p++) {
+      const [person, total] = await lt.read.flagged([id, p]);
+      const who = Number(await fhevm.cleartextDb.readUint64({ euint64: person }));
+      if (who) found.set(who, await fhevm.cleartextDb.readUint64({ euint64: total }));
+    }
+    return [...found];
+  };
+
+  void it('gives a different answer under the majority-stake rule', async () => {
+    const { lt } = await setup();
+    // Mr X is behind Alder only: 60% x 30% = 18% by multiplying, but all 30% under the majority rule.
+    await fileAll(lt, { ...hidden, 3: [{ person: 6, stake: 4500 }, { person: 5, stake: 5500 }] });
+    const multiply = await open(lt, { limit: 2500, rule: 0 });
+    const majority = await open(lt, { limit: 2500, rule: MAJORITY });
+    await compute(lt, multiply);
+    await compute(lt, majority);
+    assert.equal(await answer(lt, multiply), true);
+    assert.equal(await answer(lt, majority), false);
+    assert.deepEqual(await flaggedNow(lt, majority), [[X, 300_000_000_000n]]);
+  });
+
+  void it('needs more than half at every level, and ignores people with direct shares only', async () => {
+    const target: Line[] = [{ company: 2, stake: 1500 }, { person: 1, stake: 4000 }, { person: 2, stake: 4500 }];
+    const cases: [Line[], [number, bigint][]][] = [
+      [[{ person: X, stake: 5000 }, { person: 9, stake: 5000 }], []], // exactly half is not a majority
+      [[{ person: X, stake: 5001 }, { person: 9, stake: 4999 }], [[X, 150_000_000_000n]]],
+      [[{ person: 1, stake: 7000 }, { person: 9, stake: 3000 }], [[1, 550_000_000_000n]]], // 40% direct + 15%
+      [[{ company: 3, stake: 7000 }, { person: 9, stake: 3000 }], [[X, 150_000_000_000n]]], // the 70% x 100% x 15% example
+    ];
+    for (const [holder, expected] of cases) {
+      const { lt } = await setup();
+      await fileAll(lt, { 1: target, 2: holder, 3: [{ person: X, stake: 10000 }] });
+      const id = await open(lt, { limit: 1000, rule: MAJORITY });
+      await compute(lt, id);
+      assert.deepEqual(await flaggedNow(lt, id), expected);
+      assert.equal(await answer(lt, id), expected.length === 0);
+    }
+  });
+
+  void it('refuses the same holding company twice in one register', async () => {
+    const { lt } = await setup();
+    await assert.rejects(file(lt, 1, [{ company: 2, stake: 3000 }, { company: 2, stake: 7000 }]), /BadInput/);
+  });
+
+  void it('opens the example share sale only while the clearance is good', async () => {
+    const { lt } = await setup();
+    const sale = await viem.deployContract('GatedShareSale', [lt.address, 1n]);
+    await fileAll(lt, { 1: [{ company: 2, stake: 900 }, { person: 1, stake: 9100 }], 2: [{ person: X, stake: 10000 }] });
+    const run = async (o: any) => {
+      const id = await open(lt, o);
+      await compute(lt, id);
+      assert.equal(await settle(lt, id), true);
+    };
+    await assert.rejects(sale.write.reserve([5n]), /OwnersNotCleared/);
+    await run({ limit: 9500, rule: 0 }); // passes, but the question was too weak for this sale
+    await assert.rejects(sale.write.reserve([5n]), /OwnersNotCleared/);
+    await run({ limit: 1000, rule: MAJORITY });
+    await sale.write.reserve([5n]);
+    await file(lt, 2, [{ person: 4, stake: 10000 }]);
+    await assert.rejects(sale.write.reserve([5n]), /OwnersNotCleared/);
+  });
+
+  void it('files the largest register within the network limits', async () => {
+    const { lt } = await setup(1);
+    const args = await encryptLines(lt, Array.from({ length: 8 }, (_, i) => ({ person: i + 1, stake: 1250 })));
+    const hash = await lt.write.fileRegister([1n, ...args], { account: admin.account });
+    const cost = await fhevm.computeTransactionHCU(hash);
+    const { gasUsed } = await publicClient.getTransactionReceipt({ hash });
+    assert.ok(cost.globalHCU < 20_000_000 && cost.maxHCUDepth < 5_000_000 && gasUsed < 16_000_000n);
+    console.log('largest register: encrypted work', cost.globalHCU, 'depth', cost.maxHCUDepth, 'gas', gasUsed);
   });
 });

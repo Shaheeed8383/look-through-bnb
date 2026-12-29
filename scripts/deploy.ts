@@ -68,7 +68,7 @@ const step = async (what: string, address: string, abi: any, functionName: strin
 };
 
 await step('Get test dollars', dollar.address, dollar.abi, 'faucetFor', [lt.address, 1000n]);
-const { calls, caseId } = await prepareSetup({ ...base, user: me, registers: example(), limitBps: 2500, amount: 500 });
+const { calls, caseId } = await prepareSetup({ ...base, user: me, registers: example(), limitBps: 2500, rule: 0, amount: 500 });
 await step('File three encrypted registers and lock the money', lt.address, lt.abi, 'multicall', [calls]);
 console.log('Add up the hidden stakes...');
 const done = await computeAll(clients, { ...base, caseId, onTx: (h: string) => rows.push(['Add up the hidden stakes', h]) });

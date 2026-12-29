@@ -1,6 +1,6 @@
 {
   "name": "look-through",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Find a hidden controlling owner across layers of companies without opening anyone's shareholder register",
   "private": true,
   "license": "MIT",

@@ -14,11 +14,11 @@ WALLET = """(account) => { window.rejectNext = false; let id = 1; window.asked =
   if (method === 'eth_requestAccounts') return [account];
   const r = await (await fetch('http://127.0.0.1:8545',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:id++,method,params:params??[]})})).json();
   if (r.error) { const e = new Error(r.error.message); e.code = r.error.code; e.data = r.error.data; throw e; } return r.result; } } }"""
-ACCOUNTS = ['0x70997970C51812dc3A010C7d01b50e0d17dc79C8', '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC']
+ACCOUNTS = ['0x70997970C51812dc3A010C7d01b50e0d17dc79C8', '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC', '0x90F79bf6EB2c4f870365E785982E1f101E93b906']
 shots = sys.argv[1] if len(sys.argv) > 1 else None
 with sync_playwright() as p:
     b = p.chromium.launch()
-    for (w, h), account, choice in (((1280, 900), ACCOUNTS[0], 'hidden'), ((390, 844), ACCOUNTS[1], 'clean')):
+    for (w, h), account, choice, rule in (((1280, 900), ACCOUNTS[0], 'hidden', 0), ((390, 844), ACCOUNTS[1], 'clean', 0), ((1280, 900), ACCOUNTS[2], 'clean', 1)):
         pg = b.new_page(viewport={'width': w, 'height': h}); errors = []
         pg.on('pageerror', lambda e: errors.append(str(e)))
         pg.add_init_script(f'({WALLET})("{account}")')
@@ -33,11 +33,11 @@ with sync_playwright() as p:
         assert pg.is_disabled('#s-setup button')
         pg.evaluate('window.rejectNext = true'); go('money', 'cancelled')
         go('money', '1,000 test dollars')
-        pg.check(f'input[value={choice}]')
+        pg.check(f'input[value={choice}]'); pg.check(f'input[name=rule][value="{rule}"]')
         go('setup', 'test dollars are locked')
         go('compute', 'still encrypted')
-        go('settle', 'Not cleared' if choice == 'hidden' else 'went to Northgate')
-        go('regulator', 'Mr X holds 27%' if choice == 'hidden' else 'Nobody reaches')
+        go('settle', 'Not cleared' if choice == 'hidden' or rule else 'went to Northgate')
+        go('regulator', 'Mr X holds 30%' if rule else 'Mr X holds 27%' if choice == 'hidden' else 'Nobody reaches')
         go('stranger', 'Refused')
         asked = pg.evaluate('window.asked')
         assert asked.count('eth_sendTransaction') == 5, asked  # 4 real ones and the one we refused
@@ -45,5 +45,5 @@ with sync_playwright() as p:
         assert not errors, errors
         if shots: pg.screenshot(path=f'{shots}/live{w}.png', full_page=True)
         pg.reload(); pg.wait_for_selector('#finished:not([hidden])')
-        print(w, choice, 'ok;', 'after reload:', pg.inner_text('#facts .big'))
+        print(w, choice, 'rule', rule, 'ok;', 'after reload:', pg.inner_text('#facts .big'))
     b.close()

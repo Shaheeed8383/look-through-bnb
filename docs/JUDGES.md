@@ -13,4 +13,4 @@ See the table in the README. Two choices matter most. The regulator can open onl
 No wallet: open the live page, look at a finished case and try to break in. With a wallet: four transactions and one free signature, for three encrypted registers, locked money, the calculation, the payout and the regulator's view.
 
 **Mainnet readiness: is the code clean, tested and documented?**
-19 contract tests, including 25 random company structures compared with a separate plain calculator, plus a browser test of the live page. Six deliberate breaks were made to the first version and the tests now catch all six. Not audited. Before real use it needs an audit, verified companies and secretaries, a legal check of the ownership rule in each country, and a deployment with `sandbox` off.
+24 contract tests, including 60 random company structures compared with a separate plain calculator, plus a browser test of the live page. Nine deliberate breaks were made while building; the tests now cover each one. Not audited. Before real use it needs an audit, verified companies and secretaries, a legal check of the ownership rule in each country, and a deployment with `sandbox` off.

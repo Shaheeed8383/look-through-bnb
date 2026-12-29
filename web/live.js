@@ -32,12 +32,12 @@ const STEPS = [
   { id: 'money', title: 'Get 1,000 test dollars', text: 'Worthless, encrypted test money.', button: 'Get test dollars', ready: () => user && !caseId, done: () => balanceReady || !!caseId, run: money },
   {
     id: 'setup', title: 'Encrypt three registers and lock 500 test dollars', text: 'Encryption happens in your browser, before anything is sent. It can take up to a minute.',
-    extra: '<fieldset class="choice"><label><input type="radio" name="who" value="hidden" checked> Mr X hides behind both companies (27%)</label><label><input type="radio" name="who" value="clean"> Mr X is behind one company only (18%)</label></fieldset>',
+    extra: '<fieldset class="choice"><label><input type="radio" name="who" value="hidden" checked> Mr X hides behind both companies</label><label><input type="radio" name="who" value="clean"> Mr X is behind Alder only</label></fieldset><fieldset class="choice"><label><input type="radio" name="rule" value="0" checked> Multiply the stakes, 25% limit</label><label><input type="radio" name="rule" value="1"> India\'s majority-stake rule, 10% limit</label></fieldset>',
     button: 'Encrypt and lock', ready: () => balanceReady && !caseId, done: () => !!caseId, run: setup,
   },
   { id: 'compute', title: 'Add up the hidden stakes', text: 'The contract multiplies and adds numbers it cannot read.', button: 'Calculate', ready: (k) => k?.status === 1, done: (k) => k?.status > 1, run: compute },
   { id: 'settle', title: 'Get the answer and move the money', text: 'Zama signs one public yes or no. The contract checks that signature.', button: 'Settle', ready: (k) => k?.status === 2, done: (k) => k?.status > 2, run: settle },
-  { id: 'regulator', title: 'Open it as the regulator', text: 'Only a person at 25% or more can be opened. This signature is free.', button: 'Open', ready: (k) => k?.status > 1, done: () => !!outputs.regulatorOk, run: regulator },
+  { id: 'regulator', title: 'Open it as the regulator', text: 'Only a person who reaches the limit can be opened. This signature is free.', button: 'Open', ready: (k) => k?.status > 1, done: () => !!outputs.regulatorOk, run: regulator },
   { id: 'stranger', title: "Try to break in as a stranger", text: "A brand-new wallet asks for Mr X's share of Alder Holdings.", button: 'Try to break in', ready: (k) => k?.status > 1, done: () => !!outputs.strangerOk, run: stranger },
 ];
 
@@ -105,7 +105,8 @@ async function setup() {
   const registers = example();
   const hidden = document.querySelector('input[name=who]:checked').value === 'hidden';
   if (!hidden) registers[3].lines[0].person = 16;
-  const { calls, caseId: id } = await prepareSetup({ ...base, publicClient, fhevm, user, registers, limitBps: 2500, amount: 500 });
+  const rule = Number(document.querySelector('input[name=rule]:checked').value);
+  const { calls, caseId: id } = await prepareSetup({ ...base, publicClient, fhevm, user, registers, limitBps: rule ? 1000 : 2500, rule, amount: 500 });
   const { hash } = await send(clients(), { ...base, functionName: 'multicall', args: [calls] });
   caseId = id;
   history.replaceState(null, '', '?case=' + id);
@@ -154,7 +155,7 @@ async function showFinished(id) {
   const size = await publicClient.readContract({ ...base, functionName: 'caseSize', args: [BigInt(id)] });
   $('facts').innerHTML =
     `<p class="big">${STATUS[k.status]}</p>` +
-    `<p>Case ${Number(id)}: does anyone hold ${k.limitBps / 100}% ${k.inclusive ? 'or more' : 'or above'} of ${esc(target[0])}?</p>` +
+    `<p>Case ${Number(id)}: does anyone hold ${k.limitBps / 100}% ${k.inclusive ? 'or more' : 'or above'} of ${esc(target[0])}? ${k.rule ? "Counted by India's majority-stake rule." : 'Counted by multiplying along each chain.'}</p>` +
     `<p>${size[0]} register lines were checked. No name, percentage or amount was published.</p>` +
     (config.explorer ? `<p><a href="${config.explorer}/address/${config.lookThrough}" target="_blank" rel="noopener">See the contract</a></p>` : '');
   $('finished').hidden = false;

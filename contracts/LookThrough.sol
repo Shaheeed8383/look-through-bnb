@@ -19,6 +19,16 @@ contract LookThrough is ZamaBscConfig, Multicall {
     uint256 public constant MAX_DEPTH = 3; // the target plus two layers of holding companies
     uint32 internal constant FULL = 10_000;
 
+    /// @notice How a stake held through companies is counted.
+    enum Rule {
+        // Multiply the percentages along each chain, then add the chains together.
+        Proportional,
+        // Count a company's whole holding, but only for a person who holds more than half of it at every level.
+        // Direct shares are added on top, and somebody with only direct shares is not reported. This follows the
+        // majority-stake test for bodies corporate in India's Significant Beneficial Owner Rules, 2018.
+        MajorityStake
+    }
+
     enum Status {
         None,
         Open,
@@ -55,6 +65,7 @@ contract LookThrough is ZamaBscConfig, Multicall {
         address investor;
         address regulator;
         uint32 limitBps;
+        Rule rule;
         bool inclusive; // true: "limit or more"; false: "more than limit"
         uint64 deadline;
         Status status;
@@ -165,6 +176,8 @@ contract LookThrough is ZamaBscConfig, Multicall {
         Line[] storage lines = _registers[companyId][version];
         euint32[] memory capped = new euint32[](n);
         ebool ok = FHE.asEbool(true);
+        euint64[] memory ids = new euint64[](n);
+        ebool[] memory named = new ebool[](n);
 
         for (uint256 i = 0; i < n; ++i) {
             uint256 holder = holderCompanies[i];
@@ -176,7 +189,16 @@ contract LookThrough is ZamaBscConfig, Multicall {
             capped[i] = FHE.min(stake, FULL + 1);
             if (holder == 0) {
                 // A person with shares must have an ID. ID 0 with 0% is a blank padding line.
-                ok = FHE.and(ok, FHE.or(FHE.ne(person, uint64(0)), FHE.eq(stake, uint32(0))));
+                ids[i] = person;
+                named[i] = FHE.ne(person, uint64(0));
+                ok = FHE.and(ok, FHE.or(named[i], FHE.eq(stake, uint32(0))));
+                // One line per person: splitting 60% into 30% + 30% must not hide a majority.
+                for (uint256 j = 0; j < i; ++j) {
+                    if (holderCompanies[j] != 0) continue;
+                    ok = FHE.and(ok, FHE.not(FHE.and(named[i], FHE.eq(person, ids[j]))));
+                }
+            } else {
+                for (uint256 j = 0; j < i; ++j) if (holderCompanies[j] == holder) revert BadInput();
             }
 
             FHE.allowThis(person);
@@ -214,6 +236,7 @@ contract LookThrough is ZamaBscConfig, Multicall {
         uint256 target,
         address regulator,
         uint32 limitBps,
+        Rule rule,
         bool inclusive,
         uint64 deadline
     ) external returns (uint256 caseId) {
@@ -227,6 +250,7 @@ contract LookThrough is ZamaBscConfig, Multicall {
         k.investor = msg.sender;
         k.regulator = regulator;
         k.limitBps = limitBps;
+        k.rule = rule;
         k.inclusive = inclusive;
         k.deadline = deadline;
         k.status = Status.Open;
@@ -312,13 +336,18 @@ contract LookThrough is ZamaBscConfig, Multicall {
     function _weigh(uint256 caseId, uint256 i) private {
         Node memory node = _nodes[caseId][i];
         euint32 stake = _registers[node.company][caseVersion[caseId][node.company]][node.line].stake;
-        euint64 w = node.parent == 0
-            ? FHE.asEuint64(stake)
-            : FHE.mul(_weight[caseId][node.parent - 1], FHE.asEuint64(stake));
-        // Bring every person to the same scale, however many layers down they are.
-        if (node.isPerson && node.depth < MAX_DEPTH) {
-            w = FHE.mul(w, uint64(uint256(FULL) ** (MAX_DEPTH - node.depth)));
+        bool majority = _cases[caseId].rule == Rule.MajorityStake;
+        euint64 w;
+        if (node.parent == 0) {
+            w = FHE.asEuint64(stake);
+        } else if (majority) {
+            w = FHE.select(FHE.gt(stake, FULL / 2), _weight[caseId][node.parent - 1], FHE.asEuint64(0));
+        } else {
+            w = FHE.mul(_weight[caseId][node.parent - 1], FHE.asEuint64(stake));
         }
+        // Bring every person to the same scale, however many layers down they are.
+        uint256 missing = MAX_DEPTH - (majority ? 1 : node.depth);
+        if (node.isPerson && missing != 0) w = FHE.mul(w, uint64(uint256(FULL) ** missing));
         FHE.allowThis(w);
         _weight[caseId][i] = w;
     }
@@ -336,6 +365,7 @@ contract LookThrough is ZamaBscConfig, Multicall {
         euint64 total = FHE.sum(parts);
         uint64 limit = uint64(k.limitBps) * 1e8;
         ebool over = k.inclusive ? FHE.ge(total, limit) : FHE.gt(total, limit);
+        if (k.rule == Rule.MajorityStake) over = FHE.and(over, _holdsIndirectly(caseId, parts));
 
         // The regulator can open only people over the limit. Everyone else reads as 0, even to the regulator.
         euint64 flaggedPerson = FHE.select(over, me, zero);
@@ -349,6 +379,19 @@ contract LookThrough is ZamaBscConfig, Multicall {
 
         k.anyOver = p == 0 ? over : FHE.or(k.anyOver, over);
         FHE.allowThis(k.anyOver);
+    }
+
+    /// @dev True if any of this person's counted stake comes through another company.
+    function _holdsIndirectly(uint256 caseId, euint64[] memory parts) private returns (ebool) {
+        uint256[] storage people = _people[caseId];
+        uint256 n;
+        for (uint256 q = 0; q < parts.length; ++q) if (_nodes[caseId][people[q]].parent != 0) ++n;
+        if (n == 0) return FHE.asEbool(false);
+        euint64[] memory indirect = new euint64[](n);
+        for (uint256 q = parts.length; q > 0; --q) {
+            if (_nodes[caseId][people[q - 1]].parent != 0) indirect[--n] = parts[q - 1];
+        }
+        return FHE.gt(FHE.sum(indirect), uint64(0));
     }
 
     function _conclude(uint256 caseId, Case storage k) private {
@@ -420,11 +463,11 @@ contract LookThrough is ZamaBscConfig, Multicall {
     /// @dev The caller must check that the limit, rule and age are strict enough for its own use.
     function clearance(
         uint256 companyId
-    ) external view returns (bool valid, uint256 caseId, uint32 limitBps, bool inclusive, uint64 clearedAt) {
+    ) external view returns (bool valid, uint256 caseId, uint32 limitBps, Rule rule, bool inclusive, uint64 clearedAt) {
         caseId = _lastCleared[companyId];
         Case storage k = _cases[caseId];
         valid = caseId != 0 && staleCompany(caseId) == 0;
-        return (valid, caseId, k.limitBps, k.inclusive, k.clearedAt);
+        return (valid, caseId, k.limitBps, k.rule, k.inclusive, k.clearedAt);
     }
 
     /// @notice First company that filed a newer register since the case opened, or 0.
