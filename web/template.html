@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Look-Through</title>
+<style>
+@font-face{font-family:SG;src:url(data:font/woff2;base64,__FONT__) format("woff2");font-weight:400 900}
+:root{--ground:#d3e0dc;--sheet:#fbfdfc;--ink:#0d3330;--soft:#48655f;--rule:#a9c0ba;--seal:#5a2a82;--alarm:#b5122f;--pass:#0a6b3d}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ground);color:var(--ink);font:400 1rem/1.5 SG,system-ui,sans-serif}
+main{max-width:1120px;margin:auto;padding:36px 28px 64px}
+h1{font-size:clamp(2rem,5.2vw,3.7rem);line-height:1.02;letter-spacing:-.035em;font-weight:800;margin:0;max-width:17ch}
+.lede{max-width:62ch;margin:16px 0 0;font-size:1.0625rem}
+.sim{display:inline-block;margin:18px 0 0;padding:6px 12px;border:1.5px dashed var(--seal);color:var(--seal);font-weight:600;font-size:.9375rem}
+fieldset{border:0;padding:0;margin:36px 0 0;min-width:0}
+legend{font-weight:700;padding:0;margin-bottom:10px}
+.views{display:flex;flex-wrap:wrap;gap:0}
+.views label{position:relative;cursor:pointer}
+.views input{position:absolute;opacity:0;inset:0;margin:0}
+.views span{display:block;padding:10px 16px;min-height:44px;border:1.5px solid var(--ink);margin:0 -1.5px -1.5px 0;background:transparent;font-weight:600}
+.views input:checked+span{background:var(--ink);color:#fff}
+.views input:focus-visible+span,button:focus-visible,input[type=number]:focus-visible{outline:3px solid var(--seal);outline-offset:2px;position:relative;z-index:1}
+.note{min-height:3em;margin:12px 0 0;max-width:70ch}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:32px;margin-top:20px;align-items:start}
+.uppers{display:grid;grid-template-columns:1fr 1fr;gap:24px}
+.sheet{background:var(--sheet);border-top:6px solid var(--ink);padding:14px 16px 12px}
+.sheet h2{font-size:1.125rem;line-height:1.25;margin:0 0 8px;font-weight:750}
+.links{display:grid;grid-template-columns:1fr 1fr;gap:24px;height:34px}
+.links i{width:3px;background:var(--ink);margin:0 auto}
+table{width:100%;border-collapse:collapse}
+td,th{border-top:1px solid var(--rule);padding:0;height:42px;text-align:left;font-weight:400}
+td:last-child{text-align:right;width:112px}
+tfoot td,tfoot th{font-weight:700}
+.bar{display:inline-block;height:1.05em;background:var(--ink);vertical-align:middle}
+.co{font-weight:700}
+input[type=number]{width:78px;height:34px;font:inherit;text-align:right;color:inherit;background:#e9f1ee;border:1px solid var(--soft);padding:0 6px}
+.bad{color:var(--alarm)}
+aside{position:sticky;top:20px}
+.verdict{padding:20px;background:var(--sheet);border-top:6px solid var(--ink)}
+.verdict.no{background:var(--alarm);border-color:var(--alarm);color:#fff}
+.verdict.yes{background:var(--pass);border-color:var(--pass);color:#fff}
+.verdict strong{display:block;font-size:1.75rem;line-height:1.1;letter-spacing:-.02em;font-weight:800}
+.verdict p{margin:8px 0 0}
+.detail{background:var(--sheet);padding:16px 20px;margin-top:3px}
+.detail p{margin:0 0 6px}.detail p:last-child{margin:0}
+.big{font-size:1.375rem;font-weight:800;letter-spacing:-.01em}
+.rule{display:flex;gap:10px;align-items:center;justify-content:space-between;margin:0 0 12px}
+button{font:inherit;font-weight:700;min-height:46px;padding:0 18px;border:1.5px solid var(--ink);background:var(--ink);color:#fff;cursor:pointer}
+button.alt{background:transparent;color:var(--ink)}
+.acts{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px}
+.limits{margin-top:44px;max-width:74ch}
+.limits h2{font-size:1.375rem;letter-spacing:-.015em;margin:0 0 6px}
+.limits li{margin:6px 0}
+@media(max-width:880px){.layout{grid-template-columns:minmax(0,1fr)}aside{position:static}}
+@media(max-width:560px){main{padding:24px 16px 48px}.uppers{grid-template-columns:1fr;gap:12px}.links{grid-template-columns:1fr;height:20px}.links i:last-child{display:none}.views span{padding:10px 12px}}
+</style>
+</head>
+<body>
+<main>
+<h1>Find the hidden owner. Keep the books shut.</h1>
+<p class="lede">Someone can control a company by buying it through other companies. Look-Through adds up those stakes while they stay encrypted, and releases an investor's money only if nobody reaches the limit.</p>
+<p class="sim">Demo with made-up companies. It runs in your browser; nothing here is encrypted or on a blockchain yet.</p>
+
+<fieldset><legend>Who is looking?</legend><div class="views" id="views"></div></fieldset>
+<p class="note" id="note" aria-live="polite"></p>
+
+<div class="layout">
+  <div>
+    <div class="uppers"><section class="sheet" id="c2"></section><section class="sheet" id="c3"></section></div>
+    <div class="links" aria-hidden="true"><i></i><i></i></div>
+    <section class="sheet" id="c1"></section>
+    <div class="acts"><button id="one" class="alt">Remove Mr X from Birch</button><button id="reset" class="alt">Reset the example</button></div>
+  </div>
+  <aside>
+    <div class="rule"><label for="limit"><b>Limit, "this much or more"</b></label><span><input type="number" id="limit" min="0.01" max="100" step="any" value="25"> %</span></div>
+    <div id="verdict" class="verdict" role="status"></div>
+    <div id="detail" class="detail"></div>
+    <div class="acts"><button id="run">Run the check</button></div>
+  </aside>
+</div>
+
+<section class="limits">
+<h2>What it can't do</h2>
+<ul>
+<li>It can't tell if a register is false. A company secretary has to sign each one, and the shares must add up to 100%.</li>
+<li>Which company owns which stays public. The people, the percentages and the money amount don't.</li>
+<li>It counts shares only. Someone can also control a company through voting rights or a private agreement.</li>
+</ul>
+</section>
+</main>
+<script>
+__MODEL__
+const NAMES = {2:'Alder Holdings',3:'Birch Holdings',1:'Northgate Foods'};
+const PEOPLE = {777:'Mr X',11:'R. Mehta',12:'S. Iyer',13:'J. Park',14:'L. Costa',15:'D. Khan',16:'M. Silva'};
+const start = () => ({
+  2:[{person:777,stake:6000},{person:11,stake:4000}],
+  3:[{person:777,stake:4500},{person:12,stake:5500}],
+  1:[{company:2,stake:3000},{company:3,stake:2000},{person:13,stake:2400},{person:14,stake:2400},{person:15,stake:200}],
+});
+const VIEWS = {
+  all:['Set-up','You can see and change everything here. In the real system nobody has this view.'],
+  public:['Public','Anyone can see which company owns which, and one answer. Nothing else.'],
+  alder:['Alder Holdings','Alder sees its own register. It learns nothing about Birch, and not who caused an alarm.'],
+  investor:['Investor','The investor sees the answer and their own money. They never see the shareholders.'],
+  regulator:['Regulator','The regulator can open only a person who reaches the limit. Everyone else stays closed, even here.'],
+};
+let regs = start(), view = 'all', result = null;
+const $ = (id) => document.getElementById(id);
+const pct = (bps) => (bps/100).toLocaleString('en-IN',{maximumFractionDigits:2}) + '%';
+const pctTotal = (t) => (Number(t)/1e10).toLocaleString('en-IN',{maximumFractionDigits:4}) + '%';
+const bar = (w) => `<span class="bar" style="width:${w}px" role="img" aria-label="Encrypted"></span>`;
+
+function sheet(id){
+  const open = view==='all' || (view==='alder' && id===2), edit = view==='all';
+  const sum = regs[id].reduce((s,l)=>s+l.stake,0);
+  const rows = regs[id].map((l,i)=>{
+    const who = l.company ? `<span class="co">${NAMES[l.company]}</span>` : open ? PEOPLE[l.person] : bar([92,74,108][i%3]);
+    const name = l.company ? NAMES[l.company] : PEOPLE[l.person];
+    const val = edit ? `<input type="number" min="0" max="100" step="any" value="${l.stake/100}" data-c="${id}" data-i="${i}" aria-label="${name}'s share of ${NAMES[id]}, percent"> %` : open ? pct(l.stake) : bar(46);
+    return `<tr><td>${who}</td><td>${val}</td></tr>`;
+  }).join('');
+  const foot = open ? `<tfoot><tr class="${sum===10000?'':'bad'}"><th scope="row">${sum===10000?'Total':'Must be 100%'}</th><td data-sum="${id}">${pct(sum)}</td></tr></tfoot>` : '';
+  $('c'+id).innerHTML = `<h2>Who owns ${NAMES[id]}</h2><table><tbody>${rows}</tbody>${foot}</table>`;
+}
+function answer(){
+  const v=$('verdict'), d=$('detail');
+  if(!result){ v.className='verdict'; v.innerHTML='<strong>Not checked</strong><p>Run the check to get an answer.</p>'; d.innerHTML='<p>The investment is locked until then.</p>'; return; }
+  const ok=result.cleared;
+  v.className='verdict '+(ok?'yes':'no');
+  v.innerHTML = ok ? `<strong>Cleared</strong><p>Nobody reaches ${result.limit}% of Northgate Foods.</p>` : `<strong>Not cleared</strong><p>Someone reaches ${result.limit}%, or a register is wrong.</p>`;
+  const money = ok ? 'released to Northgate Foods' : 'returned to the investor';
+  let h='';
+  if(view==='all'||view==='regulator'){
+    for(const [p,t] of result.over) h+=`<p class="big">${PEOPLE[p]} holds ${pctTotal(t)}</p>`;
+    for(const c of result.invalid) h+=`<p><b>The ${NAMES[c]} register doesn't add up to 100%.</b></p>`;
+    if(view==='all') for(const [p] of result.over) h+='<p>'+result.paths.filter(x=>x.person===p).map(x=>`${pctTotal(x.weight)} ${x.trail.length?'through '+NAMES[x.trail[0]]:'directly'}`).join(', plus ')+'.</p>';
+    if(!h) h='<p>No one to report.</p>';
+  }
+  if(view==='alder' && result.invalid.includes(2)) h+="<p><b>Your register doesn't add up to 100%.</b></p>";
+  h += view==='investor'||view==='all' ? `<p>The investor's 500,000 test dollars: ${money}.</p>` : `<p>The investment (${bar(52)}): ${money}.</p>`;
+  d.innerHTML=h;
+}
+function draw(){ [1,2,3].forEach(sheet); answer(); $('note').textContent=VIEWS[view][1]; const e=view==='all'; for(const id of ['one','reset','run'])$(id).hidden=!e; $('limit').disabled=!e; }
+function run(){
+  const limit=Number($('limit').value);
+  if(!(limit>=.01&&limit<=100)){ result=null; answer(); $('detail').innerHTML='<p class="bad">Enter a limit from 0.01 to 100.</p>'; return; }
+  result={...lookThrough({registers:regs,target:1,limitBps:Math.round(limit*100)}),limit:Math.round(limit*100)/100};
+  answer();
+}
+$('views').innerHTML=Object.entries(VIEWS).map(([k,[n]])=>`<label><input type="radio" name="v" value="${k}" ${k===view?'checked':''}><span>${n}</span></label>`).join('');
+$('views').addEventListener('change',e=>{view=e.target.value;draw();});
+document.addEventListener('input',e=>{
+  const t=e.target;
+  if(t.dataset.c){
+    const id=+t.dataset.c, n=Number(t.value);
+    regs[id][+t.dataset.i].stake=Number.isFinite(n)?Math.max(0,Math.min(10000,Math.round(n*100))):0;
+    const sum=regs[id].reduce((s,l)=>s+l.stake,0), cell=document.querySelector(`[data-sum="${id}"]`);
+    cell.textContent=pct(sum); cell.parentNode.className=sum===10000?'':'bad'; cell.previousElementSibling.textContent=sum===10000?'Total':'Must be 100%';
+    result=null; answer();
+  } else if(t.id==='limit'){ result=null; answer(); }
+});
+$('run').onclick=run;
+$('reset').onclick=()=>{regs=start();$('limit').value=25;run();draw();};
+$('one').onclick=()=>{regs=start();regs[3][0].person=16;run();draw();};
+run();draw();
+</script>
+</body>
+</html>
