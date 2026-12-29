@@ -3,3 +3,5 @@ artifacts/
 cache/
 types/
 .env*
+web/abi.js
+docs/*.local.md

@@ -3,6 +3,7 @@ pragma solidity ^0.8.27;
 
 import {FHE, ebool, euint32, euint64, externalEuint32, externalEuint64} from "@fhevm/solidity/lib/FHE.sol";
 import {ZamaBscConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
+import {Multicall} from "@openzeppelin/contracts/utils/Multicall.sol";
 import {IERC7984} from "@openzeppelin/confidential-contracts/interfaces/IERC7984.sol";
 
 /// @title Look-Through
@@ -11,7 +12,7 @@ import {IERC7984} from "@openzeppelin/confidential-contracts/interfaces/IERC7984
 /// @dev Public: which companies own which, number of register lines, the limit, one pass/fail answer per case.
 ///      Encrypted: every person's ID, every percentage, every combined total, the money amount.
 ///      Units: a stake is in basis points (10_000 = 100%). Combined totals are scaled so 100% = 1e12.
-contract LookThrough is ZamaBscConfig {
+contract LookThrough is ZamaBscConfig, Multicall {
     uint256 public constant MAX_LINES = 8; // lines in one register
     uint256 public constant MAX_NODES = 24; // lines visited in one case
     uint256 public constant MAX_PEOPLE = 16; // person lines in one case
@@ -64,10 +65,13 @@ contract LookThrough is ZamaBscConfig {
         ebool cleared;
         euint64 escrow;
         bool funded;
+        uint64 clearedAt;
     }
 
     address public immutable registrar;
     IERC7984 public immutable token;
+    /// @notice True on a public test deployment: anyone may add companies and play every role with one wallet.
+    bool public immutable sandbox;
 
     uint256 public companyCount;
     uint256 public caseCount;
@@ -75,6 +79,8 @@ contract LookThrough is ZamaBscConfig {
     mapping(uint256 => Company) public companies;
     mapping(uint256 => mapping(uint256 => Line[])) private _registers; // company => version => lines
     mapping(uint256 => mapping(uint256 => ebool)) private _valid; // company => version => well formed
+
+    mapping(uint256 => uint256) private _lastCleared; // company => its latest passed case
 
     mapping(uint256 => Case) private _cases;
     mapping(uint256 => Node[]) private _nodes;
@@ -108,9 +114,12 @@ contract LookThrough is ZamaBscConfig {
     error StaleRegister(uint256 companyId);
     error Expired();
 
-    constructor(IERC7984 token_) {
+    constructor(IERC7984 token_, bool sandbox_) {
+        // A sandbox has no trusted registrar, so it must never hold real money.
+        if (sandbox_ && block.chainid == 56) revert NotAllowed();
         registrar = msg.sender;
         token = token_;
+        sandbox = sandbox_;
     }
 
     // ------------------------------------------------------------------ setup
@@ -127,10 +136,9 @@ contract LookThrough is ZamaBscConfig {
         address secretary,
         address treasury
     ) external returns (uint256 id) {
-        if (msg.sender != registrar) revert NotAllowed();
-        if (admin == address(0) || secretary == address(0) || treasury == address(0) || admin == secretary) {
-            revert BadInput();
-        }
+        if (!sandbox && msg.sender != registrar) revert NotAllowed();
+        if (admin == address(0) || secretary == address(0) || treasury == address(0)) revert BadInput();
+        if (!sandbox && admin == secretary) revert BadInput();
         id = ++companyCount;
         companies[id] = Company(name, admin, secretary, treasury, 0, 0);
         emit CompanyAdded(id, name);
@@ -210,7 +218,7 @@ contract LookThrough is ZamaBscConfig {
         uint64 deadline
     ) external returns (uint256 caseId) {
         if (target == 0 || target > companyCount) revert UnknownCompany();
-        if (!isRegulator[regulator] || limitBps == 0 || limitBps > FULL || deadline <= block.timestamp) {
+        if ((!sandbox && !isRegulator[regulator]) || regulator == address(0) || limitBps == 0 || limitBps > FULL || deadline <= block.timestamp) {
             revert BadInput();
         }
         caseId = ++caseCount;
@@ -370,6 +378,10 @@ contract LookThrough is ZamaBscConfig {
         if (cleared) _requireFresh(caseId); // a register changed after the check cannot release money
 
         k.status = cleared ? Status.Released : Status.Refunded;
+        if (cleared) {
+            k.clearedAt = uint64(block.timestamp);
+            _lastCleared[k.target] = caseId;
+        }
         _pay(k, cleared ? companies[k.target].treasury : k.investor);
         emit Settled(caseId, cleared);
     }
@@ -402,6 +414,18 @@ contract LookThrough is ZamaBscConfig {
     }
 
     // ------------------------------------------------------------------ views
+
+    /// @notice Lets another contract, such as a tokenised-share sale, require a current clearance.
+    /// @return valid False if the company never passed, or any register behind the answer has changed since.
+    /// @dev The caller must check that the limit, rule and age are strict enough for its own use.
+    function clearance(
+        uint256 companyId
+    ) external view returns (bool valid, uint256 caseId, uint32 limitBps, bool inclusive, uint64 clearedAt) {
+        caseId = _lastCleared[companyId];
+        Case storage k = _cases[caseId];
+        valid = caseId != 0 && staleCompany(caseId) == 0;
+        return (valid, caseId, k.limitBps, k.inclusive, k.clearedAt);
+    }
 
     /// @notice First company that filed a newer register since the case opened, or 0.
     function staleCompany(uint256 caseId) public view returns (uint256) {

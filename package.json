@@ -1,6 +1,6 @@
 {
   "name": "look-through",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Find a hidden controlling owner across layers of companies without opening anyone's shareholder register",
   "private": true,
   "license": "MIT",
@@ -11,7 +11,8 @@
   },
   "scripts": {
     "build": "hardhat build",
-    "test": "hardhat test"
+    "test": "hardhat test",
+    "site": "node scripts/build-page.mjs"
   },
   "dependencies": {
     "@fhevm/solidity": "^0.14.9",
@@ -27,6 +28,7 @@
     "@nomicfoundation/hardhat-ignition": "^3.1.9",
     "@nomicfoundation/hardhat-toolbox-viem": "^5.0.7",
     "@types/node": "^22.20.5",
+    "esbuild": "^0.28.2",
     "eslint": "^10.13.0",
     "eslint-config-prettier": "^10.1.8",
     "globals": "^17.13.0",

@@ -6,6 +6,10 @@ import { encodeAbiParameters, maxUint32 } from 'viem';
 
 // @ts-ignore plain JS module
 import { lookThrough } from '../lib/model.js';
+// @ts-ignore plain JS module
+import { breakIn, computeAll, flaggedPeople, prepareSetup, publicAnswer, send } from '../lib/live.js';
+// @ts-ignore plain JS module
+import { example } from '../lib/example.js';
 
 type Line = { company?: number; person?: number; stake: number };
 const X = 777; // Mr X
@@ -19,9 +23,9 @@ void describe('LookThrough', async () => {
   const [registrar, admin, secretary, investor, regulator, stranger, treasury] = wallets;
   const publicClient = await viem.getPublicClient();
 
-  const setup = async (companies = 3) => {
+  const setup = async (companies = 3, sandbox = false) => {
     const token = await viem.deployContract('TestDollar');
-    const lt = await viem.deployContract('LookThrough', [token.address]);
+    const lt = await viem.deployContract('LookThrough', [token.address, sandbox]);
     await lt.write.setRegulator([regulator.account.address, true]);
     for (let i = 1; i <= companies; i++) {
       await lt.write.addCompany([`Company ${i}`, admin.account.address, secretary.account.address, treasury.account.address]);
@@ -361,5 +365,69 @@ void describe('LookThrough', async () => {
     console.log('largest case: calls', r.calls, 'max gas', r.maxGas, 'max encrypted work', r.maxCost, 'of 20000000');
     await file(lt, 1, [{ company: 2, stake: 5000 }, { company: 3, stake: 4000 }, { person: 1, stake: 1000 }]);
     await assert.rejects(open(lt), /TooManyLines/);
+  });
+
+  void it('gives a clearance other contracts can read, which dies when a register changes', async () => {
+    const { lt } = await setup();
+    const clean = { ...hidden, 3: [{ person: 5, stake: 10000 }] };
+    assert.equal((await lt.read.clearance([1n]))[0], false);
+    await fileAll(lt, hidden);
+    const failing = await open(lt);
+    await compute(lt, failing);
+    await settle(lt, failing);
+    assert.equal((await lt.read.clearance([1n]))[0], false); // a failed case clears nothing
+    await file(lt, 3, clean[3]);
+    const id = await open(lt);
+    await compute(lt, id);
+    await settle(lt, id);
+    const [valid, caseId, limit, inclusive, at] = await lt.read.clearance([1n]);
+    assert.deepEqual([valid, caseId, limit, inclusive], [true, id, 2500, true]);
+    assert.ok(at > 0n);
+    await file(lt, 3, hidden[3]);
+    assert.equal((await lt.read.clearance([1n]))[0], false);
+  });
+
+  void it('lets one new wallet run the whole live flow in the sandbox', async () => {
+    const { lt, token } = await setup(1, true);
+    const user = stranger.account.address;
+    const clients = { publicClient, walletClient: stranger };
+    const base = { publicClient, fhevm: fhevm.client, abi: lt.abi, address: lt.address };
+    for (const pass of [false, true]) {
+      const registers = example();
+      if (pass) registers[3].lines[0].person = 16;
+      await send(clients, { address: token.address, abi: token.abi, functionName: 'faucetFor', args: [lt.address, 1000n] });
+      const before = await balance(token, stranger);
+      const { calls, caseId } = await prepareSetup({ ...base, user, registers, limitBps: 2500, amount: 500 });
+      const setupTx = await send(clients, { ...base, functionName: 'multicall', args: [calls] });
+      assert.equal(await balance(token, stranger), before - 500n);
+      const txs: string[] = [];
+      const done = await computeAll(clients, { ...base, caseId, onTx: (t: string) => txs.push(t) });
+      const { cleared, proof } = await publicAnswer({ ...base, handle: done.cleared });
+      assert.equal(cleared, pass);
+      await send(clients, { ...base, functionName: 'settle', args: [caseId, cleared, proof] });
+      assert.equal(await balance(token, stranger), before);
+      const people = await flaggedPeople({ ...base, caseId, signerAddress: user, signer: stranger });
+      assert.deepEqual(people, pass ? [] : [[777, 270_000_000_000n]]);
+      const company = (await lt.read.involvedCompanies([caseId]))[1];
+      const line = await lt.read.registerLine([company, 1n, 0n]);
+      const refused = await breakIn({ ...base, handle: line.stake });
+      assert.ok(refused.reason.length > 0);
+      if (!pass) {
+        const cost = await fhevm.computeTransactionHCU(txs[0]);
+        console.log('live flow: set-up gas', setupTx.receipt.gasUsed, 'calculation transactions', txs.length, 'encrypted work', cost.globalHCU, 'depth', cost.maxHCUDepth);
+        console.log('stranger refused with:', refused.reason.slice(0, 160));
+      }
+    }
+  });
+
+  void it('keeps the sandbox shortcuts out of a normal deployment', async () => {
+    const { lt } = await setup(1);
+    const me = stranger.account.address;
+    assert.equal(await lt.read.sandbox(), false);
+    await assert.rejects(lt.write.addCompany(['Z', me, me, me], { account: stranger.account }), /NotAllowed/);
+    // Batching must not let anyone borrow somebody else's role.
+    const { encodeFunctionData } = await import('viem');
+    const data = encodeFunctionData({ abi: lt.abi, functionName: 'setRegulator', args: [me, true] });
+    await assert.rejects(lt.write.multicall([[data]], { account: stranger.account }));
   });
 });
