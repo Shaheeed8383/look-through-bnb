@@ -1,5 +1,4 @@
-import { createPublicClient, createWalletClient, custom, defineChain, http } from 'viem';
-import { bscTestnet } from 'viem/chains';
+import { createPublicClient, http } from 'viem';
 import { createFhevmClient, setFhevmRuntimeConfig } from '@fhevm/sdk/viem';
 import { bscTestnet as zamaBscTestnet } from '@fhevm/sdk/chains';
 
@@ -7,26 +6,18 @@ import { COUNTRIES, COUNTING } from '../lib/countries.js';
 import { example, PEOPLE } from '../lib/example.js';
 import { breakIn, computeAll, flaggedPeople, prepareSetup, publicAnswer, send } from '../lib/live.js';
 import { dollarAbi, lookThroughAbi as abi } from './abi.js';
+import { chainOf, connectWallet, esc, json, plain, saved } from './net.js';
 
 const $ = (id) => document.getElementById(id);
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const pct = (t) => (Number(t) / 1e10).toLocaleString('en-IN', { maximumFractionDigits: 4 }) + '%';
 const STATUS = ['', 'Waiting for the calculation', 'Calculated, money not moved yet', 'Cleared: money released', 'Not cleared: money returned'];
-const FAUCET = 'https://www.bnbchain.org/en/testnet-faucet';
 
 let config, publicClient, walletClient, fhevm, chain, base;
 let user, caseId, answer, balanceReady = false, busy = false;
 const outputs = {};
+const record = []; // [what, transaction]
 
 const tx = (hash) => (config.explorer ? `<a href="${config.explorer}/tx/${hash}" target="_blank" rel="noopener">See the transaction</a>` : `Transaction ${hash.slice(0, 10)}…`);
-
-function plain(e) {
-  const m = String(e?.shortMessage ?? e?.message ?? e);
-  if (/denied|rejected/i.test(m)) return 'You cancelled the signature. Nothing was sent. You can try again.';
-  if (/insufficient funds|exceeds the balance/i.test(m)) return `This wallet has no test BNB for the network fee. <a href="${FAUCET}" target="_blank" rel="noopener">Get free test BNB</a>, then try again.`;
-  if (/NotAllowed/.test(m)) return 'Someone else set up a case at the same moment. Press the button again.';
-  return esc(m.slice(0, 260));
-}
 
 const STEPS = [
   { id: 'connect', title: 'Connect a wallet', text: 'Use a new wallet with only test BNB in it.', button: 'Connect', ready: () => !user, done: () => !!user, run: connect },
@@ -59,6 +50,8 @@ async function draw() {
     li.querySelectorAll('input,select').forEach((x) => (x.disabled = busy || !!caseId));
     li.querySelector('.out').innerHTML = outputs[s.id] ?? '';
   }
+  $('proof').hidden = !(k?.status > 2 && record.length);
+  $('proofText').value = JSON.stringify({ chainId: chain.id, lookThrough: config.lookThrough, testDollar: config.testDollar, created: config.transactions, case: Number(caseId), record }, null, 2);
 }
 
 async function act(s) {
@@ -77,19 +70,9 @@ async function act(s) {
 }
 
 async function connect() {
-  if (!window.ethereum) throw new Error('No wallet found. Install a browser wallet such as MetaMask, or open this page inside your wallet app.');
-  const [account] = await window.ethereum.request({ method: 'eth_requestAccounts' });
-  walletClient = createWalletClient({ account, chain, transport: custom(window.ethereum) });
-  if ((await walletClient.getChainId()) !== chain.id) {
-    try { await walletClient.switchChain({ id: chain.id }); } catch (e) {
-      if (/denied|rejected/i.test(String(e?.message))) throw e;
-      await walletClient.addChain({ chain });
-      await walletClient.switchChain({ id: chain.id });
-    }
-  }
-  user = account;
-  window.ethereum.on?.('accountsChanged', () => location.reload());
-  window.ethereum.on?.('chainChanged', () => location.reload());
+  const w = await connectWallet(chain);
+  walletClient = w.walletClient;
+  user = w.account;
   // Pick up a case this wallet started before a reload.
   const saved = Number(new URLSearchParams(location.search).get('case'));
   if (saved) { const k = await readCase(saved); if (k.investor.toLowerCase() === user.toLowerCase()) caseId = BigInt(saved); }
@@ -98,6 +81,7 @@ async function connect() {
 
 async function money() {
   const { hash } = await send(clients(), { address: config.testDollar, abi: dollarAbi, functionName: 'faucetFor', args: [config.lookThrough, 1000n] });
+  record.push(['Get test dollars', hash]);
   balanceReady = true;
   return `You have 1,000 test dollars. ${tx(hash)}`;
 }
@@ -109,6 +93,7 @@ async function setup() {
   const law = COUNTRIES[$('law').value];
   const { calls, caseId: id } = await prepareSetup({ ...base, publicClient, fhevm, user, registers, limitBps: law.limitBps, rule: law.rule, inclusive: law.inclusive, amount: 500 });
   const { hash } = await send(clients(), { ...base, functionName: 'multicall', args: [calls] });
+  record.push(['File three encrypted registers and lock the money', hash]);
   caseId = id;
   history.replaceState(null, '', '?case=' + id);
   return `Case ${id} is open and 500 test dollars are locked. ${tx(hash)}`;
@@ -117,6 +102,7 @@ async function setup() {
 async function compute() {
   const txs = [];
   await computeAll(clients(), { ...base, caseId, onTx: (h) => txs.push(h) });
+  for (const h of txs) record.push(['Add up the hidden stakes', h]);
   return `Done, still encrypted. ${txs.map(tx).join(' ')}`;
 }
 
@@ -124,6 +110,7 @@ async function settle() {
   const k = await readCase(caseId);
   answer = await publicAnswer({ fhevm, handle: k.cleared });
   const { hash } = await send(clients(), { ...base, functionName: 'settle', args: [caseId, answer.cleared, answer.proof] });
+  record.push([answer.cleared ? 'Cleared: money released' : 'Not cleared: money returned', hash]);
   return `<b>${answer.cleared ? 'Cleared. The money went to Northgate Foods.' : 'Not cleared. The money came back to the investor.'}</b> ${tx(hash)}`;
 }
 
@@ -170,17 +157,14 @@ async function showFinished(id) {
 }
 
 async function start() {
-  const res = await fetch('deployment.json', { cache: 'no-store' }).catch(() => null);
-  config = res?.ok ? await res.json().catch(() => null) : null;
+  config = (await json('deployment.json')) ?? saved();
   if (!config?.lookThrough) {
     $('top').innerHTML = '<span class="err">The contract is not on the test network yet.</span> Use the <a href="index.html">demo</a> for now.';
     return;
   }
   setFhevmRuntimeConfig({ singleThread: true, wasmAssetLoadMode: 'embedded-base64' });
   const local = config.chainId === 31337;
-  chain = local
-    ? defineChain({ id: 31337, name: 'Local test', nativeCurrency: { name: 'Test', symbol: 'T', decimals: 18 }, rpcUrls: { default: { http: [config.rpcUrl] } } })
-    : bscTestnet;
+  chain = chainOf(config);
   publicClient = createPublicClient({ chain, transport: http(config.rpcUrl) });
   if (local) {
     const [{ createFhevmCleartextClient }, { defineFhevmChain }] = await Promise.all([import('@fhevm/sdk/viem/cleartext'), import('@fhevm/sdk/chains')]);

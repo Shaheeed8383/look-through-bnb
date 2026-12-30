@@ -1,7 +1,8 @@
 // Draws a company structure as a small star system. Everything depends only on the time given, so the page and the video
 // share it. The target is the star, companies are planets, people are the points on the outer orbit.
 const TAU = Math.PI * 2;
-export const INK = { gold: '255,221,87', violet: '139,116,255', lilac: '201,192,255', alarm: '255,92,122', pass: '94,234,190', night: '9,6,26' };
+// gold: companies, seal: anything encrypted
+export const INK = { gold: '255,214,84', violet: '240,176,32', lilac: '232,222,196', alarm: '255,86,92', pass: '92,226,160', night: '13,11,8', seal: '118,214,255' };
 const rgba = (c, a) => `rgba(${c},${Math.max(0, Math.min(1, a))})`;
 const mod = (a) => ((a % TAU) + TAU) % TAU;
 
@@ -11,7 +12,7 @@ const STARS = Array.from({ length: 420 }, () => ({ x: rnd(), y: rnd(), z: 0.25 +
 
 export function sky(ctx, W, H, t, drift = 1) {
   const s = Math.max(W, H);
-  for (const [x, y, r, c, a] of [[0.78, 0.2, 0.62, '74,40,190', 0.42], [0.12, 0.85, 0.55, '120,38,140', 0.24], [0.55, 0.55, 0.4, '40,60,190', 0.18]]) {
+  for (const [x, y, r, c, a] of [[0.78, 0.2, 0.62, '122,80,8', 0.34], [0.1, 0.9, 0.55, '20,74,96', 0.26], [0.55, 0.55, 0.4, '96,58,10', 0.16]]) {
     const g = ctx.createRadialGradient(x * W, y * H, 0, x * W, y * H, r * s);
     g.addColorStop(0, rgba(c, a));
     g.addColorStop(1, rgba(c, 0));
@@ -55,7 +56,7 @@ export function layout({ slots, registers, people }, names, result) {
   const placed = [], loose = [];
   for (const [id, holds] of folk) {
     const v = holds.map(at).filter((n) => n.ring).reduce(([x, y], n) => [x + Math.cos(n.angle), y + Math.sin(n.angle)], [0, 0]);
-    const p = { key: 'p' + id, kind: 'person', name: people[id], ring: 1, total: Number(totals.get(id) ?? 0n) / 1e16, over: over.has(id) };
+    const p = { key: 'p' + id, kind: 'person', name: people[id], ring: 1, total: Number(totals.get(id) ?? 0n) / 1e12, over: over.has(id) };
     if (Math.hypot(...v) < 0.05) loose.push(p);
     else placed.push({ ...p, angle: mod(Math.atan2(v[1], v[0])) });
   }
@@ -90,13 +91,14 @@ export function layout({ slots, registers, people }, names, result) {
 const pct = (x) => `${Math.round(x * 10000) / 100}%`;
 
 /**
- * o: cx, cy, r (outer orbit), spin, tilt, size (text), seal 0..1 (what Stellar sees), glow 0..1 (hidden owner lit),
- * show(node) and link(link) give 0..1, stakes 0..1, verdict 0..1
+ * o: cx, cy, r (outer orbit), spin, tilt, size (text), glow 0..1 (hidden owner lit), stakes 0..1, verdict 0..1.
+ * show(node) and link(link) give 0..1: how much of a person or a shareholding this viewer can see.
+ * sealed(node) gives 0..1 for a company whose register this viewer cannot read.
  */
 export function system(ctx, m, t, o) {
-  const { cx, cy, r, spin = 0, tilt = 0.46, size = 14, seal = 0, glow = 1, stakes = 0, verdict = 1, font = 'SG,sans-serif' } = o;
-  const show = o.show ?? (() => 1), link = o.link ?? (() => 1);
-  const open = 1 - seal;
+  const { cx, cy, r, spin = 0, tilt = 0.46, size = 14, glow = 1, stakes = 0, verdict = 1, font = 'SG,sans-serif' } = o;
+  const show = o.show ?? (() => 1), link = o.link ?? (() => 1), sealed = o.sealed ?? (() => 0);
+  const faces = Math.max(0, ...m.nodes.filter((n) => n.kind === 'person').map(show));
   const pos = {};
   for (const n of m.nodes) {
     const a = n.angle + spin, z = Math.sin(a) * n.ring;
@@ -104,7 +106,7 @@ export function system(ctx, m, t, o) {
   }
   // Dotted orbits
   for (const ring of [...new Set(m.nodes.map((n) => n.ring))].filter(Boolean)) {
-    const a = ring === 1 ? open : 1;
+    const a = ring === 1 ? 0.25 + 0.75 * faces : 1;
     const count = Math.round(130 * ring);
     for (let i = 0; i < count; i++) {
       const q = (i / count) * TAU + spin * 0.6;
@@ -119,11 +121,13 @@ export function system(ctx, m, t, o) {
   for (const l of m.links) {
     const A = pos[l.from], B = pos[l.to];
     const person = l.from[0] === 'p';
-    const k = link(l) * (person ? open : 1);
+    const seen = link(l);
+    // Which company owns which is public; how much, and every person, is not.
+    const k = person ? seen : Math.max(seen, 0.75) * (o.born?.(l) ?? 1);
     if (k <= 0.003) continue;
     const mx = (A.x + B.x) / 2, my = (A.y + B.y) / 2 - r * 0.1;
     const at = (u) => [(1 - u) ** 2 * A.x + 2 * u * (1 - u) * mx + u * u * B.x, (1 - u) ** 2 * A.y + 2 * u * (1 - u) * my + u * u * B.y];
-    const hot = l.hot ? glow * open : 0;
+    const hot = l.hot ? glow * seen : 0;
     ctx.lineWidth = r * (0.0022 + l.stake * 0.009) * (1 + hot * 0.6);
     const g = ctx.createLinearGradient(A.x, A.y, B.x, B.y);
     const c = hot > 0.5 ? INK.alarm : INK.violet;
@@ -145,7 +149,7 @@ export function system(ctx, m, t, o) {
     }
     if (stakes > 0) {
       const [x, y] = at(0.5);
-      text(ctx, pct(l.stake), x, y, size * 0.95, rgba(hot > 0.5 ? INK.gold : INK.lilac, stakes * k * (person ? open : 1 - seal)), 700, font);
+      text(ctx, pct(l.stake), x, y, size * 0.95, rgba(hot > 0.5 ? INK.gold : INK.lilac, stakes * seen), 700, font);
     }
   }
   const halo = (x, y, d, c, a) => {
@@ -158,7 +162,8 @@ export function system(ctx, m, t, o) {
   };
   for (const n of [...m.nodes].sort((a, b) => pos[a.key].z - pos[b.key].z)) {
     const p = pos[n.key];
-    const k = show(n) * (n.kind === 'person' ? open : 1);
+    const k = show(n);
+    const seal = sealed(n);
     if (k <= 0.003) continue;
     if (n.kind === 'target') {
       const c = verdict > 0.5 ? (m.cleared ? INK.pass : INK.alarm) : INK.gold;
@@ -173,15 +178,15 @@ export function system(ctx, m, t, o) {
         ctx.lineTo(p.x + dx * r * 0.26 * beat, p.y + dy * r * 0.26 * beat);
         ctx.stroke();
       }
-      text(ctx, seal > 0.5 ? 'Company 1' : n.name, p.x, p.y + r * 0.15, size * 1.2, rgba('255,255,255', k), 750, font);
-      if (verdict > 0) text(ctx, m.cleared ? 'Clear' : 'Stopped', p.x, p.y + r * 0.15 + size * 1.45, size * 1.1, rgba(c, k * verdict), 750, font);
+      text(ctx, n.name, p.x, p.y + r * 0.15, size * 1.2, rgba('255,255,255', k), 750, font);
+      if (verdict > 0) text(ctx, m.cleared ? 'Clear' : 'Not cleared', p.x, p.y + r * 0.15 + size * 1.45, size * 1.1, rgba(c, k * verdict), 750, font);
     } else if (n.kind === 'company') {
       const d = r * 0.05 * p.near;
       halo(p.x, p.y, d * 3.4, INK.violet, 0.5 * k);
       const g = ctx.createRadialGradient(p.x - d * 0.4, p.y - d * 0.4, d * 0.1, p.x, p.y, d);
-      g.addColorStop(0, rgba('232,226,255', k));
+      g.addColorStop(0, rgba('255,246,214', k));
       g.addColorStop(0.5, rgba(INK.violet, k));
-      g.addColorStop(1, rgba('48,28,128', k));
+      g.addColorStop(1, rgba('92,54,4', k));
       ctx.fillStyle = g;
       ctx.beginPath();
       ctx.arc(p.x, p.y, d, 0, TAU);
@@ -191,19 +196,19 @@ export function system(ctx, m, t, o) {
         ctx.lineWidth = d * 0.13;
         for (let i = 0; i < 6; i++) {
           const q = t * 0.6 + (i * TAU) / 6;
-          ctx.strokeStyle = rgba(INK.gold, seal * k * 0.95);
+          ctx.strokeStyle = rgba(INK.seal, seal * k * 0.95);
           ctx.beginPath();
           ctx.arc(p.x, p.y, d * (1.45 + (1 - seal) * 1.4), q, q + TAU / 8);
           ctx.stroke();
         }
       }
-      text(ctx, seal > 0.5 ? `Company ${n.number}` : n.name, p.x, p.y + d * 1.6 + size * 0.95, size, rgba('255,255,255', k), 700, font);
-      if (seal > 0) text(ctx, 'Register sealed', p.x, p.y + d * 1.6 + size * 2.15, size * 0.85, rgba(INK.gold, seal * k), 500, font);
+      text(ctx, n.name, p.x, p.y + d * 1.6 + size * 0.95, size, rgba('255,255,255', k), 700, font);
+      if (seal > 0) text(ctx, 'Encrypted', p.x, p.y + d * 1.6 + size * 2.15, size * 0.85, rgba(INK.seal, seal * k), 600, font);
     } else {
       const hot = n.over ? glow : 0;
       const d = r * (0.015 + 0.016 * hot) * p.near;
       halo(p.x, p.y, d * (4 + 3 * hot), hot > 0.5 ? INK.alarm : INK.lilac, (0.4 + 0.4 * hot) * k);
-      ctx.fillStyle = rgba(hot > 0.5 ? '255,226,232' : '236,232,255', k);
+      ctx.fillStyle = rgba(hot > 0.5 ? '255,226,232' : '250,244,228', k);
       ctx.beginPath();
       ctx.arc(p.x, p.y, d, 0, TAU);
       ctx.fill();

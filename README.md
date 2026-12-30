@@ -16,14 +16,26 @@ Mr X owns 60% of Alder, which owns 30% of Northgate: 18%. He also owns 45% of Bi
 4. The contract multiplies and adds the encrypted stakes along every path, per person.
 5. Zama's network signs one public answer. Pass: the money is released. Fail: it goes back.
 
-## Two ways of counting
+## Six countries, three ways of counting
+
+| Country | Limit | Counting |
+|---|---|---|
+| Vietnam | 25% or more | Multiply along each chain, then add |
+| India | 10% or more | India's majority-stake test |
+| Nigeria | 5% or more | Multiply along each chain, then add |
+| Brazil | More than 25% | Multiply along each chain, then add |
+| United Kingdom | More than 25% | A majority at every level counts as the whole holding |
+| United States | 25% or more | Multiply along each chain, then add |
+
+These are simplified versions of each country's share test, with a link to the source in `lib/countries.js`. The table below shows the main difference.
+
 
 | Rule | How it counts | Mr X: 60% of Alder, which holds 30% |
 |---|---|---|
 | Proportional | Multiply along each chain, then add the chains | 18% |
-| Majority stake | More than half at every level counts as the whole holding, plus direct shares. People with direct shares only are not reported | 30% |
+| Majority stake (India) | More than half at every level counts as the whole holding, plus direct shares. People with direct shares only are not reported | 30% |
 
-The second follows the majority-stake test for bodies corporate in rule 2(1)(h) of India's [Companies (Significant Beneficial Owners) Rules, 2018](https://indiankanoon.org/doc/4777795/), which uses a 10% limit. Both run on encrypted numbers. `contracts/examples/GatedShareSale.sol` shows another contract using the result.
+The India row follows the majority-stake test for bodies corporate in rule 2(1)(h) of India's [Companies (Significant Beneficial Owners) Rules, 2018](https://indiankanoon.org/doc/4777795/), which uses a 10% limit. The United Kingdom count is the same, except that people with direct shares only are reported too. All of them run on encrypted numbers. `contracts/examples/GatedShareSale.sol` shows another contract using the result.
 
 ## What stays encrypted, and who can open it
 
@@ -78,14 +90,9 @@ The tests use Zama's local test network, which imitates encryption. They do not 
 
 ### Put it on BNB test network
 
-Use a new wallet that holds only free test BNB. Its key is typed into Hardhat's encrypted store on your own computer. Never paste it into a chat, a file or a website.
+Open `deploy.html` on the hosted site and create both contracts from your own wallet. The page never sees your key. Use a new wallet that holds only free test BNB. Then run every step on `live.html` in the same browser, and save the addresses as `site/deployment.json`.
 
-```
-npx hardhat keystore set BSC_TESTNET_PRIVATE_KEY
-npx hardhat run scripts/deploy.ts --network bscTestnet
-```
-
-The script asks you to type DEPLOY, runs the worked example for real, and stops with an error if any result is wrong. It writes `site/deployment.json` and `docs/EVIDENCE.md`. After that, host the `site` folder.
+`scripts/deploy.ts` does the same from a terminal, with the key held in Hardhat's encrypted store.
 
 ### Rehearse it locally
 
@@ -93,7 +100,8 @@ In one window run `npx hardhat node`. In another:
 
 ```
 npx hardhat run scripts/deploy.ts --network localhost
-python3 test/browser/live.py
+python3 test/browser/live.py     # the live page, desktop and phone
+python3 test/browser/deploy.py   # creates the contracts by wallet, then runs a case
 ```
 
 Delete `site/deployment.json` afterwards, so the public site does not point at your computer.

@@ -6,10 +6,12 @@
 <title>Look-Through: run it live</title>
 <style>
 __CSS__</style>
+<link rel="icon" href="data:,">
 </head>
 <body>
 <main>
-<nav class="nav" aria-label="Pages"><a href="index.html">Demo</a><a href="live.html" aria-current="page">Run it live</a></nav>
+<header><span class="mark">Look-Through</span><nav aria-label="Pages"><a href="index.html">Demo</a></nav></header>
+<div class="page">
 <h1>Run a real encrypted check</h1>
 <p class="lede">The same three companies, with every shareholding encrypted by Zama and checked by a contract on BNB test network. Test money only.</p>
 <p id="top" role="status"></p>
@@ -25,7 +27,9 @@ __CSS__</style>
 <h2 class="sec">Run your own</h2>
 <p class="lede">Four blockchain signatures and one free one. You play every role here; in real use each role is a different person.</p>
 <ol class="steps" id="steps"></ol>
+<div id="proof" hidden><h2 class="sec">Record of this run</h2><p class="hint" style="margin:0">Public addresses and transactions only. Safe to share.</p><textarea id="proofText" readonly aria-label="Record of this run"></textarea></div>
 </section>
+</div>
 </main>
 <script type="module" src="assets/live.js"></script>
 </body>

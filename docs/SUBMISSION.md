@@ -8,9 +8,9 @@ Look-Through finds a hidden controlling owner across layers of companies without
 ## Description
 Owners can hide control by buying through other companies. Finding them means every company in the chain shows its shareholder register to somebody. Look-Through does the sum on encrypted registers instead. Each company files its register encrypted, its company secretary signs it, and every company agrees to one exact question. The contract adds up each person's stake along every chain and publishes a single yes or no. A chosen regulator can open only a person who reaches the limit.
 
-It supports two ways of counting: multiplying along each chain, and the majority-stake test in India's Significant Beneficial Owner Rules. Other contracts can read a clearance, which stops being valid as soon as a register changes.
+It follows the share limits of six countries (Vietnam, India, Nigeria, Brazil, the United Kingdom and the United States) and counts the way each one does. Other contracts can read a clearance, which stops being valid as soon as a register changes.
 
-Built by a company secretary who does ownership filings.
+Built by Shaheed, an independent builder.
 
 Links: site [ ], code [ ], video [ ], X [ ], contract [ ]
 
@@ -23,4 +23,4 @@ Links: site [ ], code [ ], video [ ], X [ ], contract [ ]
 
 4. Laws count differently. In India, owning more than half of a company can make its whole holding count as yours. Look-Through can do that sum on encrypted data too.
 
-5. I'm a company secretary, and this comes from real ownership filings. Test network only, open source, not audited. Try it, no wallet needed: [site] #ZamaDeveloperProgram
+5. Six countries' limits are built in. Test network only, open source, not audited. Try it, no wallet needed: [site] #ZamaDeveloperProgram
