@@ -5,11 +5,13 @@ import { network } from 'hardhat';
 import { encodeAbiParameters, maxUint32 } from 'viem';
 
 // @ts-ignore plain JS module
-import { MAJORITY, lookThrough } from '../lib/model.js';
+import { INDIA, MAJORITY, lookThrough } from '../lib/model.js';
 // @ts-ignore plain JS module
 import { breakIn, computeAll, flaggedPeople, prepareSetup, publicAnswer, send } from '../lib/live.js';
 // @ts-ignore plain JS module
 import { example } from '../lib/example.js';
+// @ts-ignore plain JS module
+import { COUNTRIES } from '../lib/countries.js';
 
 type Line = { company?: number; person?: number; stake: number };
 const X = 777; // Mr X
@@ -324,7 +326,7 @@ void describe('LookThrough', async () => {
       return [...cuts, 10000].map((c, i) => c - (i ? cuts[i - 1] : 0));
     };
     const seen = { pass: 0, fail: 0, majorityFlags: 0 };
-    for (let round = 0; round < 60; round++) {
+    for (let round = 0; round < 90; round++) {
       const people = () => 1 + rnd(5);
       // One line per person, as the contract requires.
       const tidy = (lines: Line[]) =>
@@ -341,7 +343,7 @@ void describe('LookThrough', async () => {
         1: split(5).map((stake, i) => (i < 2 ? { company: i + 2, stake } : { person: people(), stake })),
       };
       const regs = Object.fromEntries(Object.entries(raw).map(([c, l]) => [c, tidy(l)])) as Record<number, Line[]>;
-      const rule = round % 2;
+      const rule = round % 3;
       const limit = [1000, 2500, 4000, 5000][rnd(4)];
       const inclusive = rnd(2) === 1;
       const expected = lookThrough({ registers: regs, target: 1, limitBps: limit, inclusive, rule });
@@ -359,7 +361,7 @@ void describe('LookThrough', async () => {
       }
       assert.deepEqual([...found].sort(), expected.over.map(([a, b]: [number, bigint]) => [String(a), String(b)]).sort());
       seen[expected.cleared ? 'pass' : 'fail']++;
-      if (rule === MAJORITY && expected.over.length) seen.majorityFlags++;
+      if (rule !== 0 && expected.over.length) seen.majorityFlags++;
     }
     assert.ok(seen.pass > 5 && seen.fail > 5 && seen.majorityFlags > 5, JSON.stringify(seen));
     console.log('random structures', seen);
@@ -459,7 +461,7 @@ void describe('LookThrough', async () => {
     // Mr X is behind Alder only: 60% x 30% = 18% by multiplying, but all 30% under the majority rule.
     await fileAll(lt, { ...hidden, 3: [{ person: 6, stake: 4500 }, { person: 5, stake: 5500 }] });
     const multiply = await open(lt, { limit: 2500, rule: 0 });
-    const majority = await open(lt, { limit: 2500, rule: MAJORITY });
+    const majority = await open(lt, { limit: 2500, rule: INDIA });
     await compute(lt, multiply);
     await compute(lt, majority);
     assert.equal(await answer(lt, multiply), true);
@@ -478,7 +480,7 @@ void describe('LookThrough', async () => {
     for (const [holder, expected] of cases) {
       const { lt } = await setup();
       await fileAll(lt, { 1: target, 2: holder, 3: [{ person: X, stake: 10000 }] });
-      const id = await open(lt, { limit: 1000, rule: MAJORITY });
+      const id = await open(lt, { limit: 1000, rule: INDIA });
       await compute(lt, id);
       assert.deepEqual(await flaggedNow(lt, id), expected);
       assert.equal(await answer(lt, id), expected.length === 0);
@@ -502,7 +504,7 @@ void describe('LookThrough', async () => {
     await assert.rejects(sale.write.reserve([5n]), /OwnersNotCleared/);
     await run({ limit: 9500, rule: 0 }); // passes, but the question was too weak for this sale
     await assert.rejects(sale.write.reserve([5n]), /OwnersNotCleared/);
-    await run({ limit: 1000, rule: MAJORITY });
+    await run({ limit: 1000, rule: INDIA });
     await sale.write.reserve([5n]);
     await file(lt, 2, [{ person: 4, stake: 10000 }]);
     await assert.rejects(sale.write.reserve([5n]), /OwnersNotCleared/);
@@ -516,5 +518,35 @@ void describe('LookThrough', async () => {
     const { gasUsed } = await publicClient.getTransactionReceipt({ hash });
     assert.ok(cost.globalHCU < 20_000_000 && cost.maxHCUDepth < 5_000_000 && gasUsed < 16_000_000n);
     console.log('largest register: encrypted work', cost.globalHCU, 'depth', cost.maxHCUDepth, 'gas', gasUsed);
+  });
+
+  void it('gives each country its own answer for the same encrypted registers', async () => {
+    const { lt } = await setup();
+    // Mr X is behind Alder only: 18% by multiplying, 30% by a majority test. J. Park and L. Costa hold 24% directly.
+    const registers = example();
+    registers[3].lines[0].person = 16;
+    const plain = Object.fromEntries(Object.entries(registers).map(([c, r]: any) => [c, r.lines]));
+    await fileAll(lt, plain);
+    const people: Record<string, number[]> = { VN: [], IN: [12, X], NG: [11, 12, 13, 14, 16, X], BR: [], GB: [X], US: [] };
+    for (const [code, c] of Object.entries<any>(COUNTRIES)) {
+      const id = await open(lt, { limit: c.limitBps, rule: c.rule, inclusive: c.inclusive });
+      await compute(lt, id);
+      const expected = lookThrough({ registers: plain, target: 1, ...c });
+      const found = (await flaggedNow(lt, id)).map(([p]) => p).sort((a, b) => a - b);
+      assert.deepEqual(found, expected.over.map(([p]: [number]) => p).sort((a: number, b: number) => a - b), code);
+      assert.deepEqual(found, people[code], code);
+      assert.equal(await answer(lt, id), people[code].length === 0, code);
+    }
+  });
+
+  void it('counts direct shares alone under the UK test but not under the Indian one', async () => {
+    const { lt } = await setup();
+    await fileAll(lt, { 1: [{ company: 2, stake: 2000 }, { person: 1, stake: 8000 }], 2: [{ person: 2, stake: 10000 }] });
+    const uk = await open(lt, { limit: 2500, rule: MAJORITY, inclusive: false });
+    const india = await open(lt, { limit: 2500, rule: INDIA, inclusive: false });
+    await compute(lt, uk);
+    await compute(lt, india);
+    assert.deepEqual((await flaggedNow(lt, uk)).map(([p]) => p), [1]);
+    assert.deepEqual(await flaggedNow(lt, india), []);
   });
 });

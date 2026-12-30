@@ -18,13 +18,13 @@ contract GatedShareSale {
         companyId = companyId_;
     }
 
-    /// @notice Needs a pass at 10% or stricter under the majority-stake rule, no older than 90 days.
+    /// @notice Needs a pass at 10% or stricter under India's majority-stake rule, no older than 90 days.
     function isOpen() public view returns (bool) {
         (bool valid, , uint32 limitBps, LookThrough.Rule rule, , uint64 clearedAt) = lookThrough.clearance(companyId);
         return
             valid &&
             limitBps <= 1_000 &&
-            rule == LookThrough.Rule.MajorityStake &&
+            rule == LookThrough.Rule.IndiaMajorityStake &&
             block.timestamp <= clearedAt + MAX_AGE;
     }
 

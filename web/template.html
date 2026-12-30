@@ -25,16 +25,20 @@ __CSS__</style>
     <div class="acts"><button id="one" class="alt">Remove Mr X from Birch</button><button id="reset" class="alt">Reset the example</button></div>
   </div>
   <aside>
-    <fieldset class="rules" id="rules"><legend>How are stakes counted?</legend>
-      <label><input type="radio" name="rule" value="0" checked><span>Multiply along each chain<small>60% of 30% counts as 18%</small></span></label>
-      <label><input type="radio" name="rule" value="1"><span>India's majority-stake rule<small>Over half of a company counts as all it holds</small></span></label>
-    </fieldset>
-    <div class="rule"><label for="limit"><b>Limit, "this much or more"</b></label><span><input type="number" id="limit" min="0.01" max="100" step="any" value="25"> %</span></div>
+    <div class="law"><label for="law">Whose law?</label><select id="law"></select><p id="lawNote"></p></div>
+    <div class="rule"><label for="limit"><b id="limitName">Limit</b></label><span><input type="number" id="limit" min="0.01" max="100" step="any" value="25"> %</span></div>
     <div id="verdict" class="verdict" role="status"></div>
     <div id="detail" class="detail"></div>
     <div class="acts"><button id="run">Run the check</button></div>
   </aside>
 </div>
+
+<section class="compare">
+<h2>Same companies, different countries</h2>
+<p>Each row uses that country's own limit and way of counting shares.</p>
+<div class="scroll"><table><thead><tr><th scope="col">Country</th><th scope="col">Limit</th><th scope="col">Answer</th><th scope="col">Who would be reported</th></tr></thead><tbody id="compare"></tbody></table></div>
+<p>India and the UK set out how to count shares held through companies. The laws of Vietnam, Nigeria and Brazil, and US practice, are shown here by multiplying along each chain, which is our assumption for the first three. Check with a local lawyer before relying on it.</p>
+</section>
 
 <section class="limits">
 <h2>What it can't do</h2>
@@ -47,6 +51,7 @@ __CSS__</style>
 </main>
 <script>
 __MODEL__
+__COUNTRIES__
 const NAMES = {2:'Alder Holdings',3:'Birch Holdings',1:'Northgate Foods'};
 const PEOPLE = {777:'Mr X',11:'R. Mehta',12:'S. Iyer',13:'J. Park',14:'L. Costa',15:'D. Khan',16:'M. Silva'};
 const start = () => ({
@@ -54,7 +59,8 @@ const start = () => ({
   3:[{person:777,stake:4500},{person:12,stake:5500}],
   1:[{company:2,stake:3000},{company:3,stake:2000},{person:13,stake:2400},{person:14,stake:2400},{person:15,stake:200}],
 });
-const RULE = () => Number(document.querySelector('input[name=rule]:checked').value);
+const LAW = () => COUNTRIES[$('law').value];
+const $ = (id) => document.getElementById(id);
 const VIEWS = {
   all:['Set-up','You can see and change everything here. In the real system nobody has this view.'],
   public:['Public','Anyone can see which company owns which, and one answer. Nothing else.'],
@@ -63,7 +69,6 @@ const VIEWS = {
   regulator:['Regulator','The regulator can open only a person who reaches the limit. Everyone else stays closed, even here.'],
 };
 let regs = start(), view = 'all', result = null;
-const $ = (id) => document.getElementById(id);
 const pct = (bps) => (bps/100).toLocaleString('en-IN',{maximumFractionDigits:2}) + '%';
 const pctTotal = (t) => (Number(t)/1e10).toLocaleString('en-IN',{maximumFractionDigits:4}) + '%';
 const bar = (w) => `<span class="bar" style="width:${w}px" role="img" aria-label="Encrypted"></span>`;
@@ -80,17 +85,27 @@ function sheet(id){
   const foot = open ? `<tfoot><tr class="${sum===10000?'':'bad'}"><th scope="row">${sum===10000?'Total':'Must be 100%'}</th><td data-sum="${id}">${pct(sum)}</td></tr></tfoot>` : '';
   $('c'+id).innerHTML = `<h2>Who owns ${NAMES[id]}</h2><table><tbody>${rows}</tbody>${foot}</table>`;
 }
+const reach = (r) => r.law.inclusive ? `reaches ${r.limit}%` : `holds more than ${r.limit}%`;
+function lawText(){ const c=LAW(); $('lawNote').textContent=COUNTING[c.rule]+' '+c.law+'.'; $('limitName').textContent=c.inclusive?'This much or more':'More than this'; }
+function compare(){
+  $('compare').innerHTML=Object.values(COUNTRIES).map(c=>{
+    const r=lookThrough({registers:regs,target:1,limitBps:c.limitBps,rule:c.rule,inclusive:c.inclusive});
+    const who=r.over.map(([p,t])=>`${PEOPLE[p]} ${pctTotal(t)}`).join(', ')||(r.invalid.length?'A register is wrong':'Nobody');
+    return `<tr><th scope="row">${c.name}</th><td>${c.inclusive?'':'Over '}${c.limitBps/100}%${c.inclusive?' or more':''}</td><td class="${r.cleared?'pass':'bad'}">${r.cleared?'Cleared':'Not cleared'}</td><td>${who}</td></tr>`;
+  }).join('');
+  document.querySelector('.compare').hidden=view!=='all';
+}
 function answer(){
   const v=$('verdict'), d=$('detail');
   if(!result){ v.className='verdict'; v.innerHTML='<strong>Not checked</strong><p>Run the check to get an answer.</p>'; d.innerHTML='<p>The investment is locked until then.</p>'; return; }
   const ok=result.cleared;
   v.className='verdict '+(ok?'yes':'no');
-  v.innerHTML = ok ? `<strong>Cleared</strong><p>Nobody reaches ${result.limit}% of Northgate Foods.</p>` : `<strong>Not cleared</strong><p>Someone reaches ${result.limit}%, or a register is wrong.</p>`;
+  v.innerHTML = ok ? `<strong>Cleared</strong><p>Nobody ${reach(result)} of Northgate Foods.</p>` : `<strong>Not cleared</strong><p>Someone ${reach(result)}, or a register is wrong.</p>`;
   const money = ok ? 'released to Northgate Foods' : 'returned to the investor';
   let h='';
   if(view==='all'||view==='regulator'){
     for(const [p,t] of result.over){
-      h+=`<p class="big">${PEOPLE[p]} ${result.rule?'counts as holding':'holds'} ${pctTotal(t)}</p>`;
+      h+=`<p class="big">${PEOPLE[p]} ${result.law.rule?'counts as holding':'holds'} ${pctTotal(t)}</p>`;
       if(view==='all') h+='<p>'+result.paths.filter(x=>x.person===p&&x.weight>0n).map(x=>`${pctTotal(x.weight)} ${x.trail.length?'through '+NAMES[x.trail[0]]:'directly'}`).join(', plus ')+'.</p>';
     }
     for(const c of result.invalid) h+=`<p><b>The ${NAMES[c]} register doesn't add up to 100%.</b></p>`;
@@ -100,11 +115,11 @@ function answer(){
   h += view==='investor'||view==='all' ? `<p>The investor's 500,000 test dollars: ${money}.</p>` : `<p>The investment (${bar(52)}): ${money}.</p>`;
   d.innerHTML=h;
 }
-function draw(){ [1,2,3].forEach(sheet); answer(); $('note').textContent=VIEWS[view][1]; const e=view==='all'; for(const id of ['one','reset','run'])$(id).hidden=!e; $('limit').disabled=!e; document.querySelectorAll('input[name=rule]').forEach(x=>x.disabled=!e); }
+function draw(){ [1,2,3].forEach(sheet); answer(); $('note').textContent=VIEWS[view][1]; const e=view==='all'; for(const id of ['one','reset','run'])$(id).hidden=!e; $('limit').disabled=!e; $('law').disabled=!e; lawText(); compare(); }
 function run(){
   const limit=Number($('limit').value);
   if(!(limit>=.01&&limit<=100)){ result=null; answer(); $('detail').innerHTML='<p class="bad">Enter a limit from 0.01 to 100.</p>'; return; }
-  result={...lookThrough({registers:regs,target:1,limitBps:Math.round(limit*100),rule:RULE()}),rule:RULE(),limit:Math.round(limit*100)/100};
+  result={...lookThrough({registers:regs,target:1,limitBps:Math.round(limit*100),rule:LAW().rule,inclusive:LAW().inclusive}),law:LAW(),limit:Math.round(limit*100)/100};
   answer();
 }
 $('views').innerHTML=Object.entries(VIEWS).map(([k,[n]])=>`<label><input type="radio" name="v" value="${k}" ${k===view?'checked':''}><span>${n}</span></label>`).join('');
@@ -116,12 +131,13 @@ document.addEventListener('input',e=>{
     regs[id][+t.dataset.i].stake=Number.isFinite(n)?Math.max(0,Math.min(10000,Math.round(n*100))):0;
     const sum=regs[id].reduce((s,l)=>s+l.stake,0), cell=document.querySelector(`[data-sum="${id}"]`);
     cell.textContent=pct(sum); cell.parentNode.className=sum===10000?'':'bad'; cell.previousElementSibling.textContent=sum===10000?'Total':'Must be 100%';
-    result=null; answer();
+    result=null; answer(); compare();
   } else if(t.id==='limit'){ result=null; answer(); }
 });
-$('rules').addEventListener('change',()=>{$('limit').value=RULE()?10:25;run();});
+$('law').innerHTML=Object.entries(COUNTRIES).map(([k,c])=>`<option value="${k}">${c.name}</option>`).join('');
+$('law').addEventListener('change',()=>{$('limit').value=LAW().limitBps/100;lawText();run();});
 $('run').onclick=run;
-$('reset').onclick=()=>{regs=start();document.querySelector('input[name=rule]').checked=true;$('limit').value=25;run();draw();};
+$('reset').onclick=()=>{regs=start();$('law').value='VN';$('limit').value=25;run();draw();};
 $('one').onclick=()=>{regs=start();regs[3][0].person=16;run();draw();};
 run();draw();
 </script>

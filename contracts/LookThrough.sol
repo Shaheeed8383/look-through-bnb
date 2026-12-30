@@ -26,6 +26,9 @@ contract LookThrough is ZamaBscConfig, Multicall {
         // Count a company's whole holding, but only for a person who holds more than half of it at every level.
         // Direct shares are added on top, and somebody with only direct shares is not reported. This follows the
         // majority-stake test for bodies corporate in India's Significant Beneficial Owner Rules, 2018.
+        IndiaMajorityStake,
+        // The same majority test, but direct shares alone are enough. This follows the share test in Schedule 1A of
+        // the UK Companies Act 2006.
         MajorityStake
     }
 
@@ -336,7 +339,7 @@ contract LookThrough is ZamaBscConfig, Multicall {
     function _weigh(uint256 caseId, uint256 i) private {
         Node memory node = _nodes[caseId][i];
         euint32 stake = _registers[node.company][caseVersion[caseId][node.company]][node.line].stake;
-        bool majority = _cases[caseId].rule == Rule.MajorityStake;
+        bool majority = _cases[caseId].rule != Rule.Proportional;
         euint64 w;
         if (node.parent == 0) {
             w = FHE.asEuint64(stake);
@@ -365,7 +368,7 @@ contract LookThrough is ZamaBscConfig, Multicall {
         euint64 total = FHE.sum(parts);
         uint64 limit = uint64(k.limitBps) * 1e8;
         ebool over = k.inclusive ? FHE.ge(total, limit) : FHE.gt(total, limit);
-        if (k.rule == Rule.MajorityStake) over = FHE.and(over, _holdsIndirectly(caseId, parts));
+        if (k.rule == Rule.IndiaMajorityStake) over = FHE.and(over, _holdsIndirectly(caseId, parts));
 
         // The regulator can open only people over the limit. Everyone else reads as 0, even to the regulator.
         euint64 flaggedPerson = FHE.select(over, me, zero);

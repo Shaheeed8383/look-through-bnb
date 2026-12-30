@@ -3,6 +3,7 @@ import { bscTestnet } from 'viem/chains';
 import { createFhevmClient, setFhevmRuntimeConfig } from '@fhevm/sdk/viem';
 import { bscTestnet as zamaBscTestnet } from '@fhevm/sdk/chains';
 
+import { COUNTRIES, COUNTING } from '../lib/countries.js';
 import { example, PEOPLE } from '../lib/example.js';
 import { breakIn, computeAll, flaggedPeople, prepareSetup, publicAnswer, send } from '../lib/live.js';
 import { dollarAbi, lookThroughAbi as abi } from './abi.js';
@@ -32,7 +33,7 @@ const STEPS = [
   { id: 'money', title: 'Get 1,000 test dollars', text: 'Worthless, encrypted test money.', button: 'Get test dollars', ready: () => user && !caseId, done: () => balanceReady || !!caseId, run: money },
   {
     id: 'setup', title: 'Encrypt three registers and lock 500 test dollars', text: 'Encryption happens in your browser, before anything is sent. It can take up to a minute.',
-    extra: '<fieldset class="choice"><label><input type="radio" name="who" value="hidden" checked> Mr X hides behind both companies</label><label><input type="radio" name="who" value="clean"> Mr X is behind Alder only</label></fieldset><fieldset class="choice"><label><input type="radio" name="rule" value="0" checked> Multiply the stakes, 25% limit</label><label><input type="radio" name="rule" value="1"> India\'s majority-stake rule, 10% limit</label></fieldset>',
+    extra: '<fieldset class="choice"><label><input type="radio" name="who" value="hidden" checked> Mr X hides behind both companies</label><label><input type="radio" name="who" value="clean"> Mr X is behind Alder only</label></fieldset><div class="law"><label for="law">Whose law?</label><select id="law">' + Object.entries(COUNTRIES).map(([k, c]) => `<option value="${k}">${c.name}: ${c.inclusive ? c.limitBps / 100 + '% or more' : 'over ' + c.limitBps / 100 + '%'}</option>`).join('') + '</select></div>',
     button: 'Encrypt and lock', ready: () => balanceReady && !caseId, done: () => !!caseId, run: setup,
   },
   { id: 'compute', title: 'Add up the hidden stakes', text: 'The contract multiplies and adds numbers it cannot read.', button: 'Calculate', ready: (k) => k?.status === 1, done: (k) => k?.status > 1, run: compute },
@@ -55,7 +56,7 @@ async function draw() {
     }
     li.className = s.done(k) ? 'done' : '';
     li.querySelector('button').disabled = busy || !s.ready(k);
-    li.querySelectorAll('input').forEach((x) => (x.disabled = busy || !!caseId));
+    li.querySelectorAll('input,select').forEach((x) => (x.disabled = busy || !!caseId));
     li.querySelector('.out').innerHTML = outputs[s.id] ?? '';
   }
 }
@@ -105,8 +106,8 @@ async function setup() {
   const registers = example();
   const hidden = document.querySelector('input[name=who]:checked').value === 'hidden';
   if (!hidden) registers[3].lines[0].person = 16;
-  const rule = Number(document.querySelector('input[name=rule]:checked').value);
-  const { calls, caseId: id } = await prepareSetup({ ...base, publicClient, fhevm, user, registers, limitBps: rule ? 1000 : 2500, rule, amount: 500 });
+  const law = COUNTRIES[$('law').value];
+  const { calls, caseId: id } = await prepareSetup({ ...base, publicClient, fhevm, user, registers, limitBps: law.limitBps, rule: law.rule, inclusive: law.inclusive, amount: 500 });
   const { hash } = await send(clients(), { ...base, functionName: 'multicall', args: [calls] });
   caseId = id;
   history.replaceState(null, '', '?case=' + id);
@@ -155,7 +156,7 @@ async function showFinished(id) {
   const size = await publicClient.readContract({ ...base, functionName: 'caseSize', args: [BigInt(id)] });
   $('facts').innerHTML =
     `<p class="big">${STATUS[k.status]}</p>` +
-    `<p>Case ${Number(id)}: does anyone hold ${k.limitBps / 100}% ${k.inclusive ? 'or more' : 'or above'} of ${esc(target[0])}? ${k.rule ? "Counted by India's majority-stake rule." : 'Counted by multiplying along each chain.'}</p>` +
+    `<p>Case ${Number(id)}: does anyone hold ${k.inclusive ? '' : 'more than '}${k.limitBps / 100}% ${k.inclusive ? 'or more ' : ''}of ${esc(target[0])}? ${COUNTING[k.rule]}</p>` +
     `<p>${size[0]} register lines were checked. No name, percentage or amount was published.</p>` +
     (config.explorer ? `<p><a href="${config.explorer}/address/${config.lookThrough}" target="_blank" rel="noopener">See the contract</a></p>` : '');
   $('finished').hidden = false;
